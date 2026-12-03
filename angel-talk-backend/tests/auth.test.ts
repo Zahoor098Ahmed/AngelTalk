@@ -21,6 +21,9 @@ describe("Auth Module Integration Tests", () => {
     email: "parent@test.com",
     password: "Password123!",
     fullName: "Ahmad Parent",
+    country: "Saudi Arabia",
+    childLimit: 3,
+    termsAccepted: true,
     role: "parent",
     pin: "1234",
   };

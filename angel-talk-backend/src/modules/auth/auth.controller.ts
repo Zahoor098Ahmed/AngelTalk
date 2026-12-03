@@ -45,6 +45,26 @@ export class AuthController {
     }
   }
 
+  public static async setChildLimit(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const user = (req as AuthenticatedRequest).user;
+      const result = await AuthService.setChildLimit(user.id, req.body.childLimit);
+      sendSuccess(res, result, "Number of children updated");
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async deleteAccount(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const user = (req as AuthenticatedRequest).user;
+      await AuthService.deleteAccount(user.id);
+      sendSuccess(res, null, "Account deleted");
+    } catch (err) {
+      next(err);
+    }
+  }
+
   public static async logoutAll(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const user = (req as AuthenticatedRequest).user;
@@ -58,7 +78,9 @@ export class AuthController {
   public static async me(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const user = (req as AuthenticatedRequest).user;
-      sendSuccess(res, { user });
+      // token details plus the saved profile (country, number of children, …)
+      const profile = await AuthService.getProfile(user.id).catch(() => null);
+      sendSuccess(res, { user: { ...user, ...(profile ?? {}) } });
     } catch (err) {
       next(err);
     }

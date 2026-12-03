@@ -5,8 +5,6 @@ services:
     image: mongo:7.0
     container_name: angeltalk-mongo
     restart: always
-    ports:
-      - "27017:27017"
     environment:
       MONGO_INITDB_DATABASE: angel_talk
     volumes:
@@ -16,8 +14,11 @@ services:
     image: redis:7.2-alpine
     container_name: angeltalk-redis
     restart: always
-    ports:
-      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   backend:
     build:
@@ -26,7 +27,7 @@ services:
     container_name: angeltalk-backend
     restart: always
     ports:
-      - "4000:4000"
+      - "127.0.0.1:4000:4000"
     # Secrets (MONGO_URI, JWT secrets, admin password…) come from angel-talk-backend/.env, which is not in git
     env_file:
       - ./angel-talk-backend/.env
@@ -38,8 +39,10 @@ services:
     volumes:
       - encrypted_backup_data:/app/.data/encrypted-backups
     depends_on:
-      - mongodb
-      - redis
+      mongodb:
+        condition: service_started
+      redis:
+        condition: service_healthy
 
 volumes:
   encrypted_backup_data:

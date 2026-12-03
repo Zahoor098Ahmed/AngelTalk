@@ -24,6 +24,8 @@ import { contentRouter } from "./modules/content/content.routes";
 export function createApp(): Express {
   const app = express();
 
+  app.set("trust proxy", env.TRUST_PROXY_HOPS);
+
   // Security Headers
   app.use(helmet());
 

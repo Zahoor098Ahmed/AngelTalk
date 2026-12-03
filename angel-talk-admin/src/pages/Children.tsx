@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   Baby,
@@ -52,9 +52,12 @@ const FORM_LABEL: Record<string, string> = {
 };
 
 export const ChildrenPage: React.FC = () => {
-  const [children, setChildren] = useState<Child[]>(() => peek<Child[]>("children") ?? []);
-  const [loading, setLoading] = useState(() => !peek("children"));
   const [params] = useSearchParams();
+  const ownerId = params.get("ownerId") ?? "";
+  const cacheKey = ownerId ? `children:owner:${ownerId}` : "children";
+  const [children, setChildren] = useState<Child[]>(() => peek<Child[]>(cacheKey) ?? []);
+  const [loading, setLoading] = useState(() => !peek(cacheKey));
+  const listRequest = useRef(0);
   const [search, setSearch] = useState(() => params.get("search") ?? "");
   useEffect(() => {
     const fromUrl = params.get("search");
@@ -100,27 +103,32 @@ export const ChildrenPage: React.FC = () => {
   };
 
   const fetchChildren = async () => {
-    if (!peek("children")) setLoading(true);
+    const request = ++listRequest.current;
+    const cached = peek<Child[]>(cacheKey);
+    setChildren(cached ?? []);
+    if (!cached) setLoading(true);
     setError(null);
     try {
-      const response = await api.get("/admin/children", { params: { limit: 50 } });
-      setChildren(keep("children", response.data?.data?.children ?? []));
+      const response = await api.get("/admin/children", { params: { limit: 50, ownerId: ownerId || undefined } });
+      const next = keep(cacheKey, response.data?.data?.children ?? []);
+      if (request === listRequest.current) setChildren(next);
     } catch (err) {
-      setError(errorMessage(err));
+      if (request === listRequest.current) setError(errorMessage(err));
     } finally {
-      setLoading(false);
+      if (request === listRequest.current) setLoading(false);
     }
   };
 
   useEffect(() => {
     fetchChildren();
-  }, []);
+  }, [ownerId]);
 
   const filteredChildren = children.filter(
-    (c) =>
+    (c) => (!ownerId || c.ownerId === ownerId) && (
       (c.name ?? "").toLowerCase().includes(search.toLowerCase()) ||
       (c.owner?.fullName ?? "").toLowerCase().includes(search.toLowerCase()) ||
       (c.owner?.email ?? "").toLowerCase().includes(search.toLowerCase())
+    )
   );
 
   // Build 3-level hierarchy: Main Category (Shelf) -> Sub-Categories -> Words

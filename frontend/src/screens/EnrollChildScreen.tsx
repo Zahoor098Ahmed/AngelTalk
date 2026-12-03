@@ -9,7 +9,8 @@ import { Ionicons } from "@expo/vector-icons";
 import type { ChildProfile, DiagnosisType, ContentTag } from "../types";
 import { DIAGNOSIS_LABELS } from "../types";
 import { describeFace, ensureFaceAI, FACE_AI_VERSION, type FaceIssue } from "../modules/faceAI";
-import { addChild, defaultTags } from "../modules/storage";
+import { addChild, defaultTags, loadChildren } from "../modules/storage";
+import { getChildLimit, refreshChildLimit } from "../modules/backendSync";
 import { useSettings } from "../context/SettingsContext";
 import { t, diagnosisLabel } from "../modules/i18n";
 import { speak } from "../modules/tts";
@@ -31,6 +32,19 @@ export default function EnrollChildScreen({ onDone, onBack }: Props) {
   const { settings } = useSettings();
   const lang = settings.language;
   const [step, setStep] = useState<Step>("info");
+  // { limit } when this account already has as many children as the parent chose
+  const [limitReached, setLimitReached] = useState<{ limit: number } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      await refreshChildLimit();
+      const limit = await getChildLimit();
+      if (alive && limit && loadChildren().length >= limit) setLimitReached({ limit });
+    })().catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [name, setName] = useState("");
   const [age, setAge] = useState("");
   const [diagnoses, setDiagnoses] = useState<DiagnosisType[]>([]);
@@ -174,6 +188,34 @@ export default function EnrollChildScreen({ onDone, onBack }: Props) {
   }, [step]);
   const { s, camSize } = useScreenScale();
   const contentMax = Math.min(680, 440 * s);
+
+  // the parent chose at sign-up how many children use the app; one more cannot be added here
+  if (limitReached && step === "info") {
+    const ar = lang === "ar-SA";
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.bg }}>
+        <SafeAreaView style={{ flex: 1 }} edges={["top"]}>
+          <ScrollView contentContainerStyle={styles.container}>
+            <View style={{ width: "100%", maxWidth: contentMax }}>
+              <Pressable onPress={onBack}>
+                <Text style={[styles.backText, { fontSize: 16 * s }]}>← {t("back", lang)}</Text>
+              </Pressable>
+            </View>
+            <View style={[styles.body, { gap: 16 * s }]}>
+              <Mascot mood="happy" size={Math.round(70 * s)} />
+              <Text style={[styles.title, { fontSize: 22 * s }]}>{ar ? "اكتمل عدد الأطفال" : "Children limit reached"}</Text>
+              <Text style={[styles.stepLabel, { fontSize: 16 * s, maxWidth: contentMax }]}>
+                {ar
+                  ? `لقد اخترت ${limitReached.limit} ${limitReached.limit === 1 ? "طفلاً" : "أطفال"} عند إنشاء الحساب. لإضافة طفل آخر، غيّر "عدد الأطفال" من الإعدادات.`
+                  : `You chose ${limitReached.limit} ${limitReached.limit === 1 ? "child" : "children"} when you created your account. To add another child, change "Number of children" in Settings.`}
+              </Text>
+              <BigButton onPress={onBack}>{t("back", lang)}</BigButton>
+            </View>
+          </ScrollView>
+        </SafeAreaView>
+      </View>
+    );
+  }
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>

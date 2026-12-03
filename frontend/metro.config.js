@@ -6,6 +6,7 @@ const config = getDefaultConfig(__dirname);
 config.resolver.assetExts.push("bin", "txt");
 
 const fs = require("fs");
+const http = require("node:http");
 const path = require("path");
 
 const ttsCacheDir = path.join(__dirname, ".cache", "tts");
@@ -24,6 +25,34 @@ config.server = {
   ...config.server,
   enhanceMiddleware: (middleware) => {
     return (req, res, next) => {
+      if (req.url && /^\/angel-talk-backend\/(?:health(?:\?|$)|api\/)/.test(req.url)) {
+        const upstream = http.request({
+          hostname: "127.0.0.1",
+          port: 4000,
+          path: req.url.slice("/angel-talk-backend".length),
+          method: req.method,
+          headers: {
+            "content-type": req.headers["content-type"] || "application/json",
+            ...(req.headers.authorization && { authorization: req.headers.authorization }),
+            ...(req.headers["x-pin-token"] && { "x-pin-token": req.headers["x-pin-token"] }),
+          },
+          timeout: 30000,
+        }, (reply) => {
+          res.writeHead(reply.statusCode, {
+            "Content-Type": reply.headers["content-type"] || "application/octet-stream",
+          });
+          reply.pipe(res);
+        });
+        upstream.on("timeout", () => upstream.destroy());
+        upstream.on("error", () => {
+          if (res.headersSent) return res.destroy();
+          res.writeHead(502, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ message: "The local Angel Talk backend on port 4000 is unavailable." }));
+        });
+        req.on("aborted", () => upstream.destroy());
+        req.pipe(upstream);
+        return;
+      }
       if (req.url && req.url.startsWith("/api/tts")) {
         try {
           const u = new URL(req.url, "http://localhost:8081");

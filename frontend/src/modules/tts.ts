@@ -1,6 +1,7 @@
 import * as Speech from "expo-speech";
 import type { LanguageCode, VoiceType } from "../types";
 import { wordLabel, canonicalWordEn } from "./i18n";
+import { arabicPausalSpeech, isSaudiVoice } from "./saudiArabic";
 
 export interface VoiceProfile {
   pitch: number;
@@ -17,7 +18,7 @@ export const VOICE_PROFILES: Record<VoiceType, VoiceProfile> = {
 };
 
 import { Platform } from "react-native";
-import { stopSentence, playOnlineTTS, setSpeechSpeed } from "./audio";
+import { isPakistaniUrduVoice, isUsEnglishVoice, stopSentence, playOnlineTTS, setSpeechSpeed } from "./audio";
 import { loadSettings } from "./storage";
 
 let currentTtsWebAudio: any = null;
@@ -26,13 +27,13 @@ let currentTtsWebAudio: any = null;
  * Text-to-speech engine optimized for children with autism and special needs.
  * Supports natural Boy, Girl, Woman, and Man voice styles with adjusted pitch and cadence.
  */
-export function speak(
+export async function speak(
   text: string,
   lang: LanguageCode | string,
   enabled: boolean,
   rate?: number,
   voiceType: VoiceType = "boy"
-): void {
+): Promise<void> {
   if (!enabled || !text?.trim()) return;
   // no speed given: the one chosen in Settings
   rate = rate ?? loadSettings().speechRate ?? 0.9;
@@ -52,7 +53,11 @@ export function speak(
     }
 
     const hasArabicScript = /[\u0600-\u06FF]/.test(textToSpeak);
-    const speechLang = (lang === "ar-SA" || hasArabicScript) ? "ar-SA" : (lang === "ur-PK" ? "ur-PK" : "en-US");
+    const speechLang = lang === "ur-PK" ? "ur-PK" : lang === "ar-SA" || hasArabicScript ? "ar-SA" : "en-US";
+    if (speechLang === "ar-SA") textToSpeak = arabicPausalSpeech(textToSpeak);
+    const preferredVoice = speechLang === "ar-SA"
+      ? isSaudiVoice
+      : speechLang === "ur-PK" ? isPakistaniUrduVoice : isUsEnglishVoice;
 
     let nativeVoiceFound = false;
     let chosenVoice: string | undefined;
@@ -60,10 +65,10 @@ export function speak(
       try {
         const voices = window.speechSynthesis.getVoices();
         if (voices && voices.length > 0) {
-          const match = voices.find((v) => {
+          const match = voices.find((v) => preferredVoice?.(v.lang)) ?? voices.find((v) => {
             const l = (v.lang || "").toLowerCase();
             if (speechLang === "ar-SA") return l.startsWith("ar");
-            if (speechLang === "ur-PK") return l.startsWith("ur") || l.startsWith("hi");
+            if (speechLang === "ur-PK") return l === "ur" || l.startsWith("ur-") || l.startsWith("ur_");
             return l.startsWith("en");
           });
           if (match) {
@@ -74,6 +79,12 @@ export function speak(
       } catch {
         /* ignore */
       }
+    }
+
+    if (preferredVoice && Platform.OS !== "web") {
+      const voices = await Speech.getAvailableVoicesAsync().catch(() => []);
+      chosenVoice = voices.find((voice) => preferredVoice(voice.language))?.identifier;
+      nativeVoiceFound = Boolean(chosenVoice);
     }
 
     // If speaking Arabic or Urdu and no native system voice is installed:
@@ -87,8 +98,8 @@ export function speak(
     Speech.speak(textToSpeak, {
       language: speechLang,
       voice: chosenVoice,
-      rate: finalRate,
-      pitch: profile.pitch,
+      rate: speechLang === "ur-PK" ? Math.max(0.5, Math.min(1.5, rate)) : finalRate,
+      pitch: speechLang === "ur-PK" ? 1 : profile.pitch,
       onError: () => {
         if (speechLang === "ar-SA" || speechLang === "ur-PK") {
           void playOnlineTTS(textToSpeak, speechLang === "ar-SA" ? "ar" : "ur");

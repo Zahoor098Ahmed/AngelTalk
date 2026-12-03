@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   Search,
   UserCheck,
@@ -132,7 +132,7 @@ export const UsersPage: React.FC = () => {
         <div>
           <h1 className="text-2xl font-black text-slate-900 tracking-tight">User Management</h1>
           <p className="text-sm text-slate-500 mt-1">
-            {totalCount} accounts. Every family that uses the app online gets one automatically.
+            {totalCount} accounts.
           </p>
         </div>
         <button
@@ -189,6 +189,7 @@ export const UsersPage: React.FC = () => {
               <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 text-xs uppercase tracking-wider font-semibold">
                 <th className="py-3.5 px-6">User / Contact</th>
                 <th className="py-3.5 px-6">Role</th>
+                <th className="py-3.5 px-6">Children</th>
                 <th className="py-3.5 px-6">Status</th>
                 <th className="py-3.5 px-6">Security (MFA)</th>
                 <th className="py-3.5 px-6">Last Active</th>
@@ -198,13 +199,13 @@ export const UsersPage: React.FC = () => {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-400">
+                  <td colSpan={7} className="py-12 text-center text-slate-400">
                     Loading accounts...
                   </td>
                 </tr>
               ) : users.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-400">
+                  <td colSpan={7} className="py-12 text-center text-slate-400">
                     No accounts match the selected filters.
                   </td>
                 </tr>
@@ -245,6 +246,16 @@ export const UsersPage: React.FC = () => {
                           {u.role}
                         </Badge>
                       )}
+                    </td>
+                    <td className="py-4 px-6">
+                      {u.role === "parent" && u.childCount !== undefined ? (
+                        <>
+                          <Link to={`/children?ownerId=${encodeURIComponent(u._id)}`} className="font-semibold text-indigo-700 hover:underline">
+                            {u.childCount} added
+                          </Link>
+                          <div className="text-xs text-slate-500">{u.childLimit === undefined ? "No limit set" : `Limit ${u.childLimit}`}</div>
+                        </>
+                      ) : <span className="text-slate-400">—</span>}
                     </td>
                     <td className="py-4 px-6">
                       <Badge variant={u.status === "active" ? "success" : "danger"}>

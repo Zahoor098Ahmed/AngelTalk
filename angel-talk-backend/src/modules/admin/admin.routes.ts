@@ -16,7 +16,7 @@ import { UsageSummary } from "../../models/UsageSummary";
 import { sendSuccess } from "../../common/response";
 import { NotFoundError, ForbiddenError } from "../../common/errors";
 import { fillTranslations, inBatches } from "../../common/translate";
-import { isCatalogReady, onRealDatabase, refreshLive, searchCatalog, searchEverything, searchUsers } from "../search/searchIndex";
+import { isCatalogReady, onRealDatabase, refreshLive, searchCatalog, searchEverything } from "../search/searchIndex";
 
 /** The admin types English only: Arabic and Urdu are filled in automatically (typed ones are kept). */
 type WordBody = { label?: string; translations?: Record<string, string> };
@@ -307,14 +307,34 @@ adminRouter.get(
   "/admin/users",
   async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const page = Math.max(1, Number(req.query.page) || 1);
-      const limit = Math.min(50, Number(req.query.limit) || 20);
-      const search = req.query.search ? String(req.query.search).trim() : "";
-      const role = req.query.role ? String(req.query.role) : "";
-      const status = req.query.status ? String(req.query.status) : "";
-
-      // answered from the in-memory search index (no database query per search)
-      sendSuccess(res, await searchUsers({ q: search, role, status, page, limit }));
+      const page = Math.max(1, Math.floor(Number(req.query.page) || 1));
+      const limit = Math.max(1, Math.min(50, Math.floor(Number(req.query.limit) || 20)));
+      const search = String(req.query.search ?? "").trim().slice(0, 100);
+      const role = String(req.query.role ?? "");
+      const status = String(req.query.status ?? "");
+      const tokens = search.split(/\s+/).filter(Boolean)
+        .map((token) => new RegExp(token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"));
+      const filter = {
+        ...(role && { role }),
+        ...(status && { status }),
+        ...(tokens.length && { $and: tokens.map((token) => ({ $or: [{ fullName: token }, { email: token }] })) }),
+      };
+      const [users, total] = await Promise.all([
+        User.find(filter)
+          .select("fullName email role phoneNumber status mfaEnabled pinFailedAttempts pinLockedUntil lastLoginAt createdAt updatedAt childLimit")
+          .sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).lean(),
+        User.countDocuments(filter),
+      ]);
+      const parentIds = users.filter((user) => user.role === "parent").map((user) => user._id);
+      const counts = parentIds.length === 0 ? [] : await Child.aggregate<{ _id: string; childCount: number }>([
+        { $match: { ownerId: { $in: parentIds }, deletedAt: null } },
+        { $group: { _id: "$ownerId", childCount: { $sum: 1 } } },
+      ]);
+      const countByParent = new Map(counts.map(({ _id, childCount }) => [_id, childCount]));
+      sendSuccess(res, {
+        users: users.map((user) => user.role === "parent" ? { ...user, childCount: countByParent.get(user._id) ?? 0 } : user),
+        total, page, totalPages: Math.max(1, Math.ceil(total / limit)),
+      });
     } catch (err) {
       next(err);
     }
@@ -434,20 +454,22 @@ adminRouter.get(
     try {
       const page = Math.max(1, Number(req.query.page) || 1);
       const limit = Math.min(50, Number(req.query.limit) || 20);
+      const ownerId = typeof req.query.ownerId === "string" ? req.query.ownerId : "";
+      const filter = { deletedAt: null, ...(ownerId && { ownerId }) };
 
-      const [children, total] = await cached(`children:${JSON.stringify(req.query)}`, () => Promise.all([
-        Child.find({ deletedAt: null })
+      const [children, total] = await Promise.all([
+        Child.find(filter)
           .select("-faceDescriptors") // Never leak biometrics
           .sort({ createdAt: -1 })
           .skip((page - 1) * limit)
           .limit(limit)
           .lean(),
-        Child.countDocuments({ deletedAt: null }),
-      ]));
+        Child.countDocuments(filter),
+      ]);
 
       const ids = children.map((c) => c._id);
       const ownerIds = [...new Set(children.map((c) => c.ownerId))];
-      const [owners, wordCounts, shelfCounts, usage, defaultTemplates] = await cached(`children-extra:${JSON.stringify(req.query)}`, () => Promise.all([
+      const [owners, wordCounts, shelfCounts, usage, defaultTemplates] = await Promise.all([
         User.find({ _id: { $in: ownerIds } }).select("email fullName role").lean(),
         Word.aggregate([{ $match: { childId: { $in: ids }, deletedAt: null } }, { $group: { _id: "$childId", count: { $sum: 1 } } }]),
         Shelf.aggregate([{ $match: { childId: { $in: ids }, deletedAt: null } }, { $group: { _id: "$childId", count: { $sum: 1 } } }]),
@@ -456,7 +478,7 @@ adminRouter.get(
           { $match: { active: true } },
           { $project: { name: 1, wordCount: { $size: { $ifNull: ["$words", []] } } } },
         ]),
-      ]));
+      ]);
       const defaultMainCount = new Set(defaultTemplates.map((t: { name: string }) => t.name.split(" / ")[0].trim())).size;
       const defaultSubCount = defaultTemplates.length;
       const defaultWordCount = defaultTemplates.reduce((acc: number, t: { wordCount?: number }) => acc + (t.wordCount ?? 0), 0);

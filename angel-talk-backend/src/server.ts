@@ -31,6 +31,12 @@ async function bootstrap() {
       });
     }
 
+    // PRODUCTION: only the real database. Connect first (retrying until it answers), then accept requests.
+    // A temporary in-memory database here would let parents sign up into data that is lost on restart.
+    if (env.NODE_ENV === "production") {
+      await connectProductionDatabase();
+    }
+
     const app = createApp();
     await encryptedBackups.start();
 
@@ -41,6 +47,10 @@ async function bootstrap() {
     globalForServer.__angelTalkServer = server;
 
     server.on("error", (err: NodeJS.ErrnoException) => {
+      if (env.NODE_ENV === "production") {
+        logger.error({ err }, "HTTP server failed to start");
+        process.exit(1);
+      }
       if (err.code === "EADDRINUSE") {
         logger.warn(`Port ${env.PORT} was in use. Reclaiming port ${env.PORT}...`);
         freePortWindows(env.PORT);
@@ -52,6 +62,12 @@ async function bootstrap() {
         logger.error({ err }, "HTTP server error");
       }
     });
+
+    // DEVELOPMENT ONLY below: instant local database, then switch to Atlas when it is reachable
+    if (env.NODE_ENV === "production") {
+      registerShutdown(server);
+      return;
+    }
 
     // 1. Start instant local database & seed immediately so login works with zero delay
     if (mongoose.connection.readyState !== 1) {
@@ -103,26 +119,45 @@ async function bootstrap() {
       await tryConnectAtlas();
     }, 20000);
 
-    // Graceful Shutdown
-    const shutdown = async (signal: string) => {
-      logger.info(`Received ${signal}. Shutting down gracefully...`);
-      server.close(async () => {
-        logger.info("HTTP server closed.");
-        await mongoose.connection.close(false);
-        if (memoryServer) {
-          await memoryServer.stop();
-        }
-        logger.info("Database connection closed.");
-        process.exit(0);
-      });
-    };
-
-    process.on("SIGTERM", () => shutdown("SIGTERM"));
-    process.on("SIGINT", () => shutdown("SIGINT"));
+    registerShutdown(server);
   } catch (err) {
     logger.error({ err }, "Fatal startup error");
     process.exit(1);
   }
+}
+
+/** Production: connect to MONGO_URI, retrying every 5 s (e.g. while the server's IP is being allowed in Atlas). */
+async function connectProductionDatabase(): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await mongoose.connect(env.MONGO_URI, { autoIndex: true, serverSelectionTimeoutMS: 15000 });
+      logger.info("Connected to the production database.");
+      await seedAll({ closeConnection: false });
+      logger.info("Production database is ready.");
+      return;
+    } catch (err) {
+      logger.error({ err: (err as Error).message, attempt }, "Cannot reach the production database yet; retrying in 5 s");
+      await mongoose.disconnect().catch(() => undefined);
+      await new Promise((r) => setTimeout(r, 5000));
+    }
+  }
+}
+
+function registerShutdown(server: Server) {
+  const shutdown = async (signal: string) => {
+    logger.info(`Received ${signal}. Shutting down gracefully...`);
+    server.close(async () => {
+      logger.info("HTTP server closed.");
+      await mongoose.connection.close(false);
+      if (memoryServer) {
+        await memoryServer.stop();
+      }
+      logger.info("Database connection closed.");
+      process.exit(0);
+    });
+  };
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
 }
 
 bootstrap();

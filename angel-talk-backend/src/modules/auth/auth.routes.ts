@@ -12,6 +12,7 @@ import {
   changePinSchema,
   changePasswordSchema,
   mfaVerifySchema,
+  childLimitSchema,
 } from "./auth.schema";
 
 export const authRouter = Router();
@@ -47,6 +48,21 @@ authRouter.get(
   "/auth/me",
   authenticate,
   AuthController.me
+);
+
+// Parent changes how many children may use the app
+authRouter.patch(
+  "/auth/me/child-limit",
+  authenticate,
+  validate({ body: childLimitSchema }),
+  AuthController.setChildLimit
+);
+
+// Parent deletes their own account (and their children's data)
+authRouter.delete(
+  "/auth/me",
+  authenticate,
+  AuthController.deleteAccount
 );
 
 authRouter.post(

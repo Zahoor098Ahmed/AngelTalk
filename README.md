@@ -7,7 +7,7 @@ A production-grade, offline-first AAC (Augmentative and Alternative Communicatio
 ```
 .
 ├── frontend/               # Expo React Native App (Offline-First AAC, On-Device Face AI, Zero-latency speech)
-├── angel-talk-backend/     # Node.js 20 + TypeScript + Express + MongoDB Atlas + Redis modular backend
+├── angel-talk-backend/     # Node.js 24 + TypeScript + Express + MongoDB Atlas + Redis modular backend
 ├── angel-talk-admin/       # Vite + React + TypeScript + Tailwind + Recharts Sovereign Admin Portal
 ├── docker-compose.yml      # Orchestration for MongoDB, Redis, and Backend
 └── README.md
@@ -20,13 +20,17 @@ A production-grade, offline-first AAC (Augmentative and Alternative Communicatio
 ### 1. Backend API (`/angel-talk-backend`)
 ```bash
 cd angel-talk-backend
-npm install
+npm ci
 npm run seed      # Seeds default superadmin, 25+ 5-form verb conjugations, and 6 AAC starter templates
 npm run dev       # Starts Express API server on http://localhost:4000
 npm test          # Runs Jest integration test suite (12 tests, 100% green)
 npm run lint      # ESLint verification (0 errors)
 npm run typecheck # Strict TypeScript compilation (0 errors)
 ```
+
+For a production deployment with Docker Compose, configure `angel-talk-backend/.env` from the example. Set `MONGO_URI` to the production database, use three distinct random JWT secrets, set a unique admin password, and list the browser app and admin origins in `CORS_ORIGIN`. The admin password configures a new seed account. Existing accounts retain their credentials.
+
+Run `docker compose up -d --build backend` on the host. The API binds to host loopback on port 4000. Point the HTTPS reverse proxy at that port and set `TRUST_PROXY_HOPS` to the number of trusted proxies on the request path. Verify `/api/v1/health` through the public HTTPS URL. Keep the encrypted-backup volume across deployments.
 
 ### 2. Admin Portal (`/angel-talk-admin`)
 ```bash

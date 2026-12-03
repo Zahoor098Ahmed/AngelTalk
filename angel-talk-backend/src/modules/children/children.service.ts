@@ -12,6 +12,7 @@ import { UsageSummary } from "../../models/UsageSummary";
 import { CareTeam } from "../../models/CareTeam";
 import { FaceEmbedding } from "../../models/FaceEmbedding";
 import { assertChildAccess } from "../../middleware/auth";
+import { AuthService } from "../auth/auth.service";
 import { AuthenticatedUser, DiagnosisType } from "../../common/types";
 import { ForbiddenError } from "../../common/errors";
 import { eventBus } from "../../common/events";
@@ -42,6 +43,10 @@ export class ChildrenService {
       settings?: Partial<IChild["settings"]>;
     }
   ): Promise<IChild> {
+    // not more children than the parent chose at sign-up (or later in Settings)
+    if ((await AuthService.childSlotsLeft(ownerId)) <= 0) {
+      throw new ForbiddenError("Child limit reached: raise the number of children in Settings to add another child.");
+    }
     const childId = uuidv4();
 
     const child = await Child.create({

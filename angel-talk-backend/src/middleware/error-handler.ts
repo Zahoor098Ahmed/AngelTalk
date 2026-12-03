@@ -22,6 +22,16 @@ export function errorHandler(err: Error, req: Request, res: Response, _next: Nex
   // Handle Mongoose CastError or DuplicateKey error
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const anyErr = err as any;
+
+  // a broken or too-large request body is the client's mistake (400 / 413), not a server failure
+  if (anyErr.type === "entity.parse.failed") {
+    sendError(res, "The request body is not valid JSON.", 400, "INVALID_JSON");
+    return;
+  }
+  if (anyErr.type === "entity.too.large") {
+    sendError(res, "The request is too large.", 413, "PAYLOAD_TOO_LARGE");
+    return;
+  }
   if (anyErr.name === "CastError") {
     sendError(res, `Invalid format for field '${anyErr.path}'`, 400, "INVALID_FIELD_FORMAT");
     return;

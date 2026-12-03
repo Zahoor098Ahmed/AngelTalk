@@ -8,7 +8,7 @@
  * Works offline-first: with no internet or no server nothing happens, and it simply tries again later.
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { authFetch, backendLogin, backendRegister, checkServerHealth, clearTokens, getAccessToken } from "./backendSync";
+import { authFetch, checkServerHealth, getAccessToken, isSignedIn } from "./backendSync";
 import {
   addWord,
   addWordsBulk,
@@ -37,7 +37,6 @@ type Mutation = { table: string; id: string; action: "UPSERT" | "DELETE"; client
 let started = false;
 let running: Promise<void> | null = null;
 let again = false;
-let blocked = false; // the account was suspended or deleted in the admin panel
 
 // ---------- account ----------
 
@@ -57,37 +56,18 @@ async function readJson<T>(key: string, fallback: T): Promise<T> {
   }
 }
 
+/**
+ * Syncs only for the parent account signed in on the sign-in screen.
+ * (Older versions silently created a hidden "family-…@devices.angeltalk.app" account per install;
+ * that is gone, so nobody can use the app without their own sign-up.)
+ */
 async function ensureSignedIn(): Promise<boolean> {
-  if (blocked) return false;
+  if (!(await isSignedIn())) return false;
   if (await getAccessToken()) {
     const me = await authFetch("/api/v1/auth/me");
-    if (me.ok) return true;
+    return me.ok;
   }
-  const account = await readJson<{ email: string; password: string } | null>(ACCOUNT_KEY, null);
-  if (account) {
-    try {
-      await backendLogin(account.email, account.password);
-      return true;
-    } catch (e) {
-      // removed or suspended by the admin: stop trying instead of creating a new account
-      const msg = e instanceof Error ? e.message.toLowerCase() : "";
-      if (msg.includes("suspend") || msg.includes("invalid") || msg.includes("not found")) blocked = true;
-      await clearTokens();
-      return false;
-    }
-  }
-  const names = loadChildren().map((c) => c.name).filter(Boolean);
-  const fresh = {
-    email: `family-${randomString(10)}@devices.angeltalk.app`,
-    password: `At${randomString(14)}9`,
-  };
-  await backendRegister({
-    ...fresh,
-    fullName: names.length ? `${names.join(", ")} family` : "Angel Talk family",
-    role: "parent",
-  });
-  await AsyncStorage.setItem(ACCOUNT_KEY, JSON.stringify(fresh));
-  return true;
+  return false;
 }
 
 // ---------- sending ----------
@@ -267,8 +247,8 @@ async function pullContent(): Promise<void> {
 async function syncOnce(): Promise<void> {
   if (!(await checkServerHealth())) return;
   if (!(await ensureSignedIn())) return;
-  await pullContent();
   await pushChanges();
+  await pullContent();
 }
 
 /** Run a sync now (or right after the one in progress). Never throws. */

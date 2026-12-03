@@ -10,8 +10,19 @@ export const registerSchema = z.object({
     .regex(/[0-9]/, "Password must contain at least one number"),
   fullName: z.string().min(2, "Full name must be at least 2 characters").trim(),
   role: z.enum(["parent", "slp", "educator"]).default("parent"),
-  phoneNumber: z.string().optional(),
+  phoneNumber: z.string().trim().max(30).optional(),
   pin: z.string().regex(/^\d{4}$/, "PIN must be exactly 4 digits").optional(),
+  country: z.string({ required_error: "Please choose your country" }).trim().min(2, "Please choose your country").max(60),
+  childLimit: z
+    .number({ required_error: "Please choose how many children will use the app", invalid_type_error: "Please choose how many children will use the app" })
+    .int()
+    .min(1, "Choose at least 1 child")
+    .max(10, "At most 10 children"),
+  termsAccepted: z.literal(true, { errorMap: () => ({ message: "Please accept the Terms and Privacy Policy" }) }),
+});
+
+export const childLimitSchema = z.object({
+  childLimit: z.coerce.number().int().min(1, "Choose at least 1 child").max(10, "At most 10 children"),
 });
 
 export const loginSchema = z.object({

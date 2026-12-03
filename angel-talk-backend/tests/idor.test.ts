@@ -23,6 +23,9 @@ describe("IDOR Protection & Multi-Child Isolation Tests", () => {
       email: "parenta@test.com",
       password: "Password123!",
       fullName: "Parent A",
+      country: "Saudi Arabia",
+      childLimit: 3,
+      termsAccepted: true,
       role: "parent",
     });
     const tokenA = resA.body.data.accessToken;
@@ -32,6 +35,9 @@ describe("IDOR Protection & Multi-Child Isolation Tests", () => {
       email: "parentb@test.com",
       password: "Password123!",
       fullName: "Parent B",
+      country: "Saudi Arabia",
+      childLimit: 3,
+      termsAccepted: true,
       role: "parent",
     });
     const tokenB = resB.body.data.accessToken;

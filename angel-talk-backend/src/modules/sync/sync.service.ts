@@ -8,6 +8,7 @@ import {
 import { Child } from "../../models/Child";
 import { CareTeam } from "../../models/CareTeam";
 import { assertChildAccess } from "../../middleware/auth";
+import { AuthService } from "../auth/auth.service";
 import { AuthenticatedUser, CareTeamPermission } from "../../common/types";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../../common/errors";
 
@@ -224,6 +225,7 @@ export class SyncService {
     // children first, so the records that belong to a new child find its owner
     const tables = [...byTable.keys()].sort((a, b) => Number(b === "children") - Number(a === "children"));
 
+    let childSlots: number | undefined; // how many new children this account may still add
     for (const table of tables) {
       const config = SYNC_TABLE_REGISTRY[table];
       const items = byTable.get(table)!;
@@ -287,6 +289,15 @@ export class SyncService {
         if (existing) {
           ops.push({ updateOne: { filter: { _id: m.id }, update: { $set: { ...data, deletedAt: null } } } });
         } else {
+          // a new child beyond the number the parent chose at sign-up (or later in Settings) is refused
+          if (table === "children") {
+            if (childSlots === undefined) childSlots = await AuthService.childSlotsLeft(user.id);
+            if (childSlots <= 0) {
+              reject(p.i, "Child limit reached: raise the number of children in Settings to add another child.");
+              continue;
+            }
+            childSlots -= 1;
+          }
           const doc = { ...data, _id: m.id, deletedAt: null, ...(table === "children" ? { ownerId: user.id } : {}) };
           const invalid = new config.model(doc).validateSync();
           if (invalid) {

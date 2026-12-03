@@ -8,6 +8,8 @@ export interface User {
   fullName: string;
   role: UserRole;
   phoneNumber?: string;
+  childCount?: number;
+  childLimit?: number;
   status: UserStatus;
   mfaEnabled: boolean;
   pinFailedAttempts: number;

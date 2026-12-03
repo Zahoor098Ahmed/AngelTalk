@@ -2,6 +2,7 @@ import { I18nManager } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Language, LanguageCode } from '../types';
 import BOARD_ARABIC from './boardArabic.json';
+import { englishFromSaudiPhrase, saudiPhrase } from './saudiArabic';
 
 export const LANGUAGES: Language[] = [
   { code: 'en-US', name: 'English', nativeName: 'English', rtl: false, flag: '🇺🇸' },
@@ -3012,6 +3013,7 @@ export function canonicalWordEn(label: string): string {
 
 
   return (
+    englishFromSaudiPhrase(clean) ??
     WORD_AR_REV_NORM[normAr] ??
     WORD_AR_REV_NORM[lower] ??
     WORD_UR_REV_NORM[lower] ??
@@ -3037,6 +3039,8 @@ export function wordLabel(label: string, lang: LanguageCode): string {
   const enLower = en.toLowerCase();
 
   if (lang === 'ar-SA') {
+    const spoken = saudiPhrase(clean) ?? saudiPhrase(en);
+    if (spoken) return spoken;
     if (WORD_AR_NORM[enLower]) return WORD_AR_NORM[enLower];
     if (DYNAMIC_CACHE['ar-SA']?.[enLower]) return DYNAMIC_CACHE['ar-SA'][enLower];
     const starter = starterLabel(en, lang);
@@ -3067,7 +3071,8 @@ export async function translateDynamic(text: string, targetLang: LanguageCode): 
   if (!clean) return clean;
 
   if (targetLang === 'en-US') {
-    return canonicalWordEn(clean);
+    const english = canonicalWordEn(clean);
+    if (english !== clean || !/[\u0600-\u06FF]/.test(clean)) return english;
   }
 
   // 1. Try synchronous dictionary & cache lookup first
@@ -3093,14 +3098,21 @@ export async function translateDynamic(text: string, targetLang: LanguageCode): 
     const res = await fetch(url);
     if (res.ok) {
       const data = await res.json();
-      const translated = data?.[0]?.[0]?.[0];
-      if (translated && typeof translated === 'string') {
-        const transTrim = translated.trim();
+      const segments: unknown = data?.[0];
+      const translated = Array.isArray(segments)
+        ? segments.map((segment: unknown) =>
+            Array.isArray(segment) && typeof segment[0] === 'string' ? segment[0] : ''
+          ).join('')
+        : '';
+      const transTrim = translated.trim();
+      if (transTrim) {
         if (!DYNAMIC_CACHE[targetLang]) DYNAMIC_CACHE[targetLang] = {};
         DYNAMIC_CACHE[targetLang][enLower] = transTrim;
-        // Save reverse as well for seamless switching back to English
-        if (!DYNAMIC_CACHE['en-US']) DYNAMIC_CACHE['en-US'] = {};
-        DYNAMIC_CACHE['en-US'][transTrim.toLowerCase()] = clean;
+        // Save reverse as well for seamless switching back to English.
+        if (targetLang !== 'en-US') {
+          if (!DYNAMIC_CACHE['en-US']) DYNAMIC_CACHE['en-US'] = {};
+          DYNAMIC_CACHE['en-US'][transTrim.toLowerCase()] = clean;
+        }
         persistDynamicCache();
         return transTrim;
       }

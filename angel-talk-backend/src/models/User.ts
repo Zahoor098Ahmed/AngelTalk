@@ -18,6 +18,12 @@ export interface IUser {
   mfaSecret?: string;
   mfaEnabled: boolean;
   mfaBackupCodes?: string[];
+  /** chosen at sign-up */
+  country?: string;
+  /** how many children this account may add (chosen at sign-up, changeable in Settings); unset = no limit (older accounts) */
+  childLimit?: number;
+  /** when the parent ticked "I accept the Terms and Privacy Policy" */
+  termsAcceptedAt?: Date;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -93,6 +99,18 @@ const UserSchema = new Schema<IUser>(
       type: [String],
       select: false,
       default: [],
+    },
+    country: {
+      type: String,
+      trim: true,
+    },
+    childLimit: {
+      type: Number,
+      min: 1,
+      max: 10,
+    },
+    termsAcceptedAt: {
+      type: Date,
     },
   },
   {

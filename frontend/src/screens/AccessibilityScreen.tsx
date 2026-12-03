@@ -13,6 +13,7 @@ import { colors, radius } from "../theme";
 import { Ionicons } from "@expo/vector-icons";
 import SmartImage from "../components/SmartImage";
 import BackupSettings from "../components/BackupSettings";
+import { getChildLimit, refreshChildLimit, updateChildLimit } from "../modules/backendSync";
 
 interface Props {
   onBack: () => void;
@@ -34,6 +35,34 @@ const RATES: { key: "setSlow" | "setNormal" | "setFast"; value: number }[] = [
 
 export default function AccessibilityScreen({ onBack }: Props) {
   const { settings, update } = useSettings();
+  // number of children the parent account allows (sign-up choice, changeable here)
+  const [childLimit, setChildLimit] = useState<number | null>(null);
+  const [childLimitBusy, setChildLimitBusy] = useState(false);
+  const [childLimitMsg, setChildLimitMsg] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    refreshChildLimit()
+      .then(getChildLimit)
+      .then((n) => alive && setChildLimit(n))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+  async function changeChildLimit(delta: number) {
+    if (!childLimit) return;
+    const next = Math.min(10, Math.max(1, childLimit + delta));
+    if (next === childLimit) return;
+    setChildLimitBusy(true);
+    setChildLimitMsg(null);
+    try {
+      setChildLimit(await updateChildLimit(next));
+    } catch (e) {
+      setChildLimitMsg(e instanceof Error ? e.message : "Could not change the number of children.");
+    } finally {
+      setChildLimitBusy(false);
+    }
+  }
   const lang = settings.language;
   const closestRate = RATES.reduce((best, r) => (Math.abs(r.value - settings.speechRate) < Math.abs(best - settings.speechRate) ? r.value : best), RATES[1].value);
 
@@ -326,6 +355,40 @@ export default function AccessibilityScreen({ onBack }: Props) {
               );
             })}
           </View>
+
+          {/* ---- number of children (chosen at sign-up; the server will not go below the children already added) ---- */}
+          <Text style={styles.sectionTitle}>{lang === "ar-SA" ? "عدد الأطفال" : "Number of children"}</Text>
+          <View style={styles.childLimitCard}>
+            <View style={styles.childLimitIcon}>
+              <Ionicons name="people" size={22} color={colors.forest} />
+            </View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={styles.childLimitTitle}>{lang === "ar-SA" ? "الأطفال المستخدمون" : "Children using the app"}</Text>
+              <Text style={styles.childLimitSub}>
+                {lang === "ar-SA" ? "عدد الأطفال المسموح به في هذا الحساب" : "Allowed on this account (1–10)"}
+              </Text>
+            </View>
+            <View style={styles.childLimitStepper}>
+              <Pressable
+                onPress={() => changeChildLimit(-1)}
+                disabled={childLimitBusy || !childLimit || childLimit <= 1}
+                style={[styles.childLimitBtn, (!childLimit || childLimit <= 1) && styles.childLimitBtnOff]}
+                accessibilityLabel={lang === "ar-SA" ? "عدد أقل" : "Fewer children"}
+              >
+                <Ionicons name="remove" size={18} color={!childLimit || childLimit <= 1 ? colors.textLight : "#ffffff"} />
+              </Pressable>
+              <Text style={styles.childLimitValue}>{childLimit ?? "–"}</Text>
+              <Pressable
+                onPress={() => changeChildLimit(1)}
+                disabled={childLimitBusy || (childLimit ?? 0) >= 10}
+                style={[styles.childLimitBtn, (childLimit ?? 0) >= 10 && styles.childLimitBtnOff]}
+                accessibilityLabel={lang === "ar-SA" ? "عدد أكثر" : "More children"}
+              >
+                <Ionicons name="add" size={18} color={(childLimit ?? 0) >= 10 ? colors.textLight : "#ffffff"} />
+              </Pressable>
+            </View>
+          </View>
+          {childLimitMsg ? <Text style={[styles.subLabel, { color: "#b42318" }]}>{childLimitMsg}</Text> : null}
 
           {/* ---- admin ---- */}
           <Text style={styles.sectionTitle}>{t("setParentControls", lang)}</Text>
@@ -621,6 +684,32 @@ const styles = StyleSheet.create({
   segRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   seg: { flexGrow: 1, flexShrink: 1, flexBasis: 74, minHeight: 44, paddingVertical: 10, paddingHorizontal: 6, borderRadius: radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, alignItems: "center", justifyContent: "center" },
   segOn: { backgroundColor: colors.forest, borderColor: colors.forest },
+  // same look as the other Settings rows (Change parent password)
+  childLimitCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    backgroundColor: colors.card,
+    borderRadius: radius,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  childLimitIcon: { width: 42, height: 42, borderRadius: 14, backgroundColor: "#eef6f2", alignItems: "center", justifyContent: "center" },
+  childLimitTitle: { fontSize: 15, fontWeight: "700", color: colors.textDark },
+  childLimitSub: { fontSize: 12, color: colors.textMid },
+  childLimitStepper: { flexDirection: "row", alignItems: "center", gap: 8 },
+  childLimitBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.forest,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  childLimitBtnOff: { backgroundColor: "#e4ebe7" },
+  childLimitValue: { minWidth: 24, textAlign: "center", fontSize: 20, fontWeight: "900", color: colors.textDark },
   segGrid: { flexGrow: 0, flexShrink: 0, flexBasis: "auto", width: "48%", minHeight: 64 },
   segGrid3: { flexGrow: 0, flexShrink: 0, flexBasis: "auto", width: "31.5%", minHeight: 64 },
   segText: { fontWeight: "800", fontSize: 14, color: colors.textMid, textAlign: "center" },

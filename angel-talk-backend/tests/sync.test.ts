@@ -23,6 +23,9 @@ describe("Sync Engine Integration Tests", () => {
       email: "syncparent@test.com",
       password: "Password123!",
       fullName: "Sync Parent",
+      country: "Saudi Arabia",
+      childLimit: 3,
+      termsAccepted: true,
       role: "parent",
     });
     const token = regRes.body.data.accessToken;
@@ -43,6 +46,9 @@ describe("Sync Engine Integration Tests", () => {
       email: "syncparent2@test.com",
       password: "Password123!",
       fullName: "Sync Parent 2",
+      country: "Saudi Arabia",
+      childLimit: 3,
+      termsAccepted: true,
       role: "parent",
     });
     const token = regRes.body.data.accessToken;
@@ -117,6 +123,9 @@ describe("Sync Engine Integration Tests", () => {
       email: "user1@test.com",
       password: "Password123!",
       fullName: "User 1",
+      country: "Saudi Arabia",
+      childLimit: 3,
+      termsAccepted: true,
     });
     const token1 = res1.body.data.accessToken;
 
@@ -131,6 +140,9 @@ describe("Sync Engine Integration Tests", () => {
       email: "user2@test.com",
       password: "Password123!",
       fullName: "User 2",
+      country: "Saudi Arabia",
+      childLimit: 3,
+      termsAccepted: true,
     });
     const token2 = res2.body.data.accessToken;
 
@@ -159,7 +171,7 @@ describe("Sync Engine Integration Tests", () => {
 describe("Local-only personal content policy", () => {
   async function register() {
     const response = await request(app).post("/api/v1/auth/register").send({
-      email: "private-board@test.com", password: "Password123!", fullName: "Private Board Parent", role: "parent",
+      email: "private-board@test.com", password: "Password123!", fullName: "Private Board Parent", role: "parent", country: "Saudi Arabia", childLimit: 3, termsAccepted: true,
     });
     expect(response.status).toBe(201);
     return response.body.data.accessToken as string;

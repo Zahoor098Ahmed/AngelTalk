@@ -34,6 +34,8 @@ import SocialStoriesScreen from "./src/screens/SocialStoriesScreen";
 import { startAutomaticBackups } from "./src/modules/automaticBackup";
 import { startCloudConnect } from "./src/modules/cloudConnect";
 import { ensureCategoriesLoaded } from "./src/modules/customCategories";
+import AuthScreen from "./src/screens/AuthScreen";
+import { isSignedIn } from "./src/modules/backendSync";
 
 // web: no browser focus outline (black box) around text boxes; every app box already shows its own border
 // Use the bundled asset's hashed URL so localhost tabs do not retain an older cached icon.
@@ -50,7 +52,10 @@ if (Platform.OS === "web" && typeof document !== "undefined") {
 if (Platform.OS === "web" && typeof document !== "undefined" && !document.getElementById("no-focus-outline")) {
   const s = document.createElement("style");
   s.id = "no-focus-outline";
-  s.textContent = "input:focus, textarea:focus, input:focus-visible, textarea:focus-visible { outline: none !important; box-shadow: none !important; }";
+  s.textContent =
+    "input:focus, textarea:focus, input:focus-visible, textarea:focus-visible { outline: none !important; box-shadow: none !important; }" +
+    // Edge / IE add their own eye and clear buttons inside inputs; the app's own eye button is the only one
+    " input::-ms-reveal, input::-ms-clear { display: none !important; }";
   document.head.appendChild(s);
 }
 
@@ -108,6 +113,17 @@ function AppInner() {
       }
     }
   }, []);
+  // parent account gate: null while checking, false = must sign up / sign in before anything else
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  useEffect(() => {
+    let alive = true;
+    isSignedIn()
+      .then((v) => alive && setSignedIn(v))
+      .catch(() => alive && setSignedIn(false));
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [screen, setScreen] = useState<Screen>("face-scan");
   const [currentTab, setCurrentTab] = useState<TabScreen>("home");
   const [currentChild, setCurrentChild] = useState<ChildProfile | null>(null);
@@ -128,7 +144,7 @@ function AppInner() {
 
   let body: ReactNode;
 
-  if (!introDone || !ready) {
+  if (!introDone || !ready || signedIn === null) {
     body = (
       <SafeAreaView style={{ flex: 1, backgroundColor: "#FDF8E4", alignItems: "center", justifyContent: "center" }}>
         <View accessible accessibilityLabel="Angel Talk">
@@ -140,6 +156,16 @@ function AppInner() {
         </View>
         {introDone && <ActivityIndicator size="small" color={colors.forest} />}
       </SafeAreaView>
+    );
+  } else if (!signedIn) {
+    // no parent account on this phone yet: nothing else in the app opens until they sign up or sign in
+    body = (
+      <AuthScreen
+        onSignedIn={() => {
+          setSignedIn(true);
+          go("face-scan");
+        }}
+      />
     );
   } else if (screen === "landing") {
     body = <LandingScreen onGetStarted={() => go("face-scan")} />;
@@ -194,6 +220,11 @@ function AppInner() {
           );
         }}
         onBack={() => go(currentChild ? "main" : "face-scan")}
+        onSignedOut={() => {
+          setCurrentChild(null);
+          setSignedIn(false);
+          go("face-scan");
+        }}
       />
     );
   } else if (screen === "enroll-child") {

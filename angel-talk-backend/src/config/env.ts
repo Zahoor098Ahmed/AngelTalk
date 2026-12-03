@@ -3,6 +3,8 @@ import { z } from "zod";
 
 dotenv.config();
 
+const featureFlag = z.enum(["true", "false"]).default("false").transform((value) => value === "true");
+
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
   PORT: z.coerce.number().default(4000),
@@ -16,15 +18,16 @@ const envSchema = z.object({
   
   // CORS
   CORS_ORIGIN: z.string().default("*"),
+  TRUST_PROXY_HOPS: z.coerce.number().int().nonnegative().default(0),
   
   // Superadmin Seed Credentials
   ADMIN_EMAIL: z.string().email().default("angeltalkadmin@angeltalk.sa"),
   ADMIN_PASSWORD: z.string().min(8).default("admin123"),
   
   // Feature Flags & Security
-  FACE_SERVER_TEMPLATES: z.coerce.boolean().default(false),
-  ENABLE_WHISPER: z.coerce.boolean().default(false),
-  ENABLE_IMAGE_GEN: z.coerce.boolean().default(false),
+  FACE_SERVER_TEMPLATES: featureFlag,
+  ENABLE_WHISPER: featureFlag,
+  ENABLE_IMAGE_GEN: featureFlag,
   
   // Storage (S3 / Cloudflare R2 / MinIO / Saudi Sovereign Cloud)
   AWS_REGION: z.string().default("me-central-1"),
@@ -43,7 +46,19 @@ const envSchema = z.object({
   SMS_SENDER_ID: z.string().default("AngelTalk"),
 });
 
-const parsedEnv = envSchema.safeParse(process.env);
+// A live server must not run with the development admin password or a short, guessable one.
+const productionChecked = envSchema.superRefine((v, ctx) => {
+  if (v.NODE_ENV !== "production") return;
+  if (v.ADMIN_PASSWORD.trim().length < 12 || v.ADMIN_PASSWORD === "ChangeMe123!SafeAdmin") {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["ADMIN_PASSWORD"],
+      message: "Set a unique production ADMIN_PASSWORD with at least 12 characters.",
+    });
+  }
+});
+
+const parsedEnv = productionChecked.safeParse(process.env);
 
 if (!parsedEnv.success) {
   // eslint-disable-next-line no-console

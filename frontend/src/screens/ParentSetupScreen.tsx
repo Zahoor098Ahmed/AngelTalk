@@ -1,5 +1,6 @@
 import React, { useMemo } from "react";
-import { View, Pressable, StyleSheet, ScrollView } from "react-native";
+import { View, Pressable, StyleSheet, ScrollView, Alert, Platform } from "react-native";
+import { backendDeleteAccount, backendLogout } from "../modules/backendSync";
 import Text from "../components/AppText";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -16,6 +17,28 @@ import { colors } from "../theme";
 interface Props {
   onNavigate: (screen: AppScreen) => void;
   onBack: () => void;
+  /** after Sign out / Delete account: back to the sign-in screen */
+  onSignedOut: () => void;
+}
+
+/** a yes / cancel question that also works in the web browser (Alert buttons do not) */
+function confirmAction(title: string, message: string, okLabel: string, onOk: () => void | Promise<void>) {
+  if (Platform.OS === "web") {
+    if (typeof window !== "undefined" && window.confirm(`${title}\n\n${message}`)) void onOk();
+    return;
+  }
+  Alert.alert(title, message, [
+    { text: "Cancel", style: "cancel" },
+    { text: okLabel, style: "destructive", onPress: () => void onOk() },
+  ]);
+}
+
+function showMessage(message: string) {
+  if (Platform.OS === "web") {
+    if (typeof window !== "undefined") window.alert(message);
+    return;
+  }
+  Alert.alert("", message);
 }
 
 interface PortalItem {
@@ -27,7 +50,7 @@ interface PortalItem {
   badge?: string;
 }
 
-export default function ParentSetupScreen({ onNavigate, onBack }: Props) {
+export default function ParentSetupScreen({ onNavigate, onBack, onSignedOut }: Props) {
   const { isTablet } = useResponsive();
   const { settings } = useSettings();
   const lang = settings.language;
@@ -184,6 +207,63 @@ export default function ParentSetupScreen({ onNavigate, onBack }: Props) {
               </View>
             </View>
           ))}
+
+          {/* Parent account: sign out / delete (Google Play requires in-app account deletion) */}
+          <View style={styles.sectionWrap}>
+            <Text style={styles.sectionHeading}>{lang === "ar-SA" ? "الحساب" : "Account"}</Text>
+            <View style={[styles.itemsList, isTablet && styles.itemsListTablet]}>
+              <Pressable
+                onPress={() =>
+                  confirmAction(
+                    lang === "ar-SA" ? "تسجيل الخروج؟" : "Sign out?",
+                    lang === "ar-SA" ? "ستحتاج إلى تسجيل الدخول مرة أخرى لاستخدام التطبيق." : "You will need to sign in again to use the app.",
+                    lang === "ar-SA" ? "تسجيل الخروج" : "Sign out",
+                    async () => {
+                      await backendLogout();
+                      onSignedOut();
+                    },
+                  )
+                }
+                style={[styles.itemCard, isTablet && styles.itemCardTablet]}
+              >
+                <View style={[styles.itemIconCircle, { backgroundColor: "#64748b18" }]}>
+                  <Ionicons name="log-out-outline" size={22} color="#64748b" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.itemTitle}>{lang === "ar-SA" ? "تسجيل الخروج" : "Sign out"}</Text>
+                  <Text style={styles.itemSub}>{lang === "ar-SA" ? "الخروج من حساب ولي الأمر على هذا الجهاز" : "Sign out of the parent account on this device"}</Text>
+                </View>
+              </Pressable>
+              <Pressable
+                onPress={() =>
+                  confirmAction(
+                    lang === "ar-SA" ? "حذف الحساب نهائياً؟" : "Delete account permanently?",
+                    lang === "ar-SA"
+                      ? "سيتم حذف حسابك وبيانات أطفالك من الخادم. لا يمكن التراجع عن ذلك."
+                      : "Your account and your children's data will be deleted from our server. This cannot be undone.",
+                    lang === "ar-SA" ? "حذف" : "Delete",
+                    async () => {
+                      try {
+                        await backendDeleteAccount();
+                        onSignedOut();
+                      } catch (e) {
+                        showMessage(e instanceof Error ? e.message : "Could not delete the account.");
+                      }
+                    },
+                  )
+                }
+                style={[styles.itemCard, isTablet && styles.itemCardTablet]}
+              >
+                <View style={[styles.itemIconCircle, { backgroundColor: "#dc262618" }]}>
+                  <Ionicons name="trash-outline" size={22} color="#dc2626" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.itemTitle, { color: "#dc2626" }]}>{lang === "ar-SA" ? "حذف الحساب" : "Delete account"}</Text>
+                  <Text style={styles.itemSub}>{lang === "ar-SA" ? "حذف الحساب وبياناته نهائياً" : "Permanently delete the account and its data"}</Text>
+                </View>
+              </Pressable>
+            </View>
+          </View>
 
           {/* Return button */}
           <Pressable

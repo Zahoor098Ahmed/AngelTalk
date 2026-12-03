@@ -11,6 +11,7 @@ import * as FileSystem from "expo-file-system/legacy";
 import * as Speech from "expo-speech";
 import type { LanguageCode } from "../types";
 import { wordLabel, canonicalWordEn } from "./i18n";
+import { arabicLetterName, arabicPausalSpeech, isSaudiVoice } from "./saudiArabic";
 
 /**
  * Voice recording + playback for communication words.
@@ -427,7 +428,7 @@ export function preloadTTS(text: string, langCode: "ar" | "ur" | "de" | "fr" | "
   if (ttsAudioInstanceCache.has(cacheKey)) return;
   try {
     const origin = typeof window !== "undefined" && window.location?.origin ? window.location.origin : "http://localhost:8081";
-    const proxyUrl = `${origin}/api/tts?q=${encodeURIComponent(cleanText)}&tl=${langCode}`;
+    const proxyUrl = `${origin}/api/tts?q=${encodeURIComponent(cleanText)}&tl=${onlineVoiceFor(cleanText, langCode)}`;
     const audio = new Audio(proxyUrl);
     ttsAudioInstanceCache.set(cacheKey, audio);
   } catch {
@@ -444,12 +445,12 @@ export function playOnlineTTS(text: string, langCode: "ar" | "ur" | "de" | "fr" 
       stopCurrentSpeech();
 
       const origin = typeof window !== "undefined" && window.location?.origin ? window.location.origin : "http://localhost:8081";
-      const proxyUrl = `${origin}/api/tts?q=${encodeURIComponent(cleanText)}&tl=${langCode}`;
-      const directUrl = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(cleanText)}&tl=${langCode}&client=gtx`;
+      const proxyUrl = `${origin}/api/tts?q=${encodeURIComponent(cleanText)}&tl=${onlineVoiceFor(cleanText, langCode)}`;
+      const directUrl = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(cleanText)}&tl=${onlineVoiceFor(cleanText, langCode)}&client=gtx`;
 
       if (Platform.OS === "web") {
-        const backendUrl = (typeof process !== "undefined" && process.env?.EXPO_PUBLIC_BACKEND_URL) || "http://localhost:4000";
-        const backendProxyUrl = `${backendUrl}/api/tts?q=${encodeURIComponent(cleanText)}&tl=${langCode}`;
+        const backendUrl = process.env.EXPO_PUBLIC_BACKEND_URL || "http://localhost:4000";
+        const backendProxyUrl = `${backendUrl}/api/tts?q=${encodeURIComponent(cleanText)}&tl=${onlineVoiceFor(cleanText, langCode)}`;
         const sources = [...new Set([proxyUrl, backendProxyUrl, directUrl])];
         const cacheKey = `${langCode}:${cleanText}`;
         let cleanup = () => {};
@@ -530,6 +531,37 @@ export function playOnlineTTS(text: string, langCode: "ar" | "ur" | "de" | "fr" 
   });
 }
 
+/**
+ * How Urdu numbers 0–100 are spoken, written in Hindi letters so the clear Hindi voice reads them.
+ * The words are the Urdu ones (sifr, ek, do … chhe … sau), only the spelling is Devanagari.
+ */
+const URDU_NUMBER_SPEECH: string[] = [
+  "सिफ़र", "एक", "दो", "तीन", "चार", "पाँच", "छे", "सात", "आठ", "नौ",
+  "दस", "ग्यारह", "बारह", "तेरह", "चौदह", "पंद्रह", "सोलह", "सत्रह", "अठारह", "उन्नीस",
+  "बीस", "इक्कीस", "बाईस", "तेईस", "चौबीस", "पच्चीस", "छब्बीस", "सत्ताईस", "अट्ठाईस", "उनतीस",
+  "तीस", "इकतीस", "बत्तीस", "तैंतीस", "चौंतीस", "पैंतीस", "छत्तीस", "सैंतीस", "अड़तीस", "उनतालीस",
+  "चालीस", "इकतालीस", "बयालीस", "तैंतालीस", "चवालीस", "पैंतालीस", "छियालीस", "सैंतालीस", "अड़तालीस", "उनचास",
+  "पचास", "इक्यावन", "बावन", "तिरेपन", "चौवन", "पचपन", "छप्पन", "सत्तावन", "अट्ठावन", "उनसठ",
+  "साठ", "इकसठ", "बासठ", "तिरेसठ", "चौंसठ", "पैंसठ", "छियासठ", "सड़सठ", "अड़सठ", "उनहत्तर",
+  "सत्तर", "इकहत्तर", "बहत्तर", "तिहत्तर", "चौहत्तर", "पचहत्तर", "छिहत्तर", "सतहत्तर", "अठहत्तर", "उन्यासी",
+  "अस्सी", "इक्यासी", "बयासी", "तिरासी", "चौरासी", "पचासी", "छियासी", "सत्तासी", "अट्ठासी", "नवासी",
+  "नब्बे", "इक्यानवे", "बानवे", "तिरानवे", "चौरानवे", "पचानवे", "छियानवे", "सत्तानवे", "अट्ठानवे", "निन्यानवे",
+  "सौ",
+];
+
+/** Text written in Hindi letters (the Urdu numbers above) is read by the clear Hindi voice. */
+function onlineVoiceFor(text: string, langCode: string): string {
+  return langCode === "ur" && /[ऀ-ॿ]/.test(text) ? "hi" : langCode;
+}
+
+export function isPakistaniUrduVoice(locale: string): boolean {
+  return locale.toLowerCase().replace("_", "-") === "ur-pk";
+}
+
+export function isUsEnglishVoice(locale: string): boolean {
+  return locale.toLowerCase().replace("_", "-") === "en-us";
+}
+
 const GERMAN_LETTER_SPEECH: Record<string, string> = {
   A: "A", B: "Be", C: "Ce", D: "De", E: "E", F: "Ef", G: "Ge", H: "Ha", I: "I", J: "Jot",
   K: "Ka", L: "El", M: "Em", N: "En", O: "O", P: "Pe", Q: "Qu", R: "Er", S: "Es", T: "Te",
@@ -548,11 +580,22 @@ const SPANISH_LETTER_SPEECH: Record<string, string> = {
   T: "te", U: "u", V: "uve", W: "uve doble", X: "equis", Y: "ye", Z: "zeta",
 };
 
+const urduLetterNames: Readonly<Record<string, string>> = {
+  ا: "اَلِف", ب: "بے", پ: "پے", ت: "تے", ٹ: "ٹے", ث: "ثے",
+  ج: "جِیم", چ: "چے", ح: "بَڑی حے", خ: "خے", د: "دَال", ڈ: "ڈَال",
+  ذ: "ذَال", ر: "رے", ڑ: "ڑے", ز: "زے", ژ: "ژے", س: "سِین",
+  ش: "شِین", ص: "صَاد", ض: "ضَاد", ط: "طوئے", ظ: "ظوئے", ع: "عَین",
+  غ: "غَین", ف: "فے", ق: "قَاف", ک: "کَاف", گ: "گَاف", ل: "لَام",
+  م: "مِیم", ن: "نُون", ں: "نُون غُنّہ", و: "وَاؤ", ہ: "چھوٹی ہے",
+  ھ: "دو چَشمی ہے", ء: "ہَمزہ", ی: "چھوٹی یے", ے: "بَڑی یے",
+};
+
 export function parseAlphaNumSpeech(
   raw: string,
   emoji?: string
-): { text: string; targetLang?: "ar-SA" | "ur-PK" | "de-DE" | "fr-FR" | "es-ES" | "en-US" } {
-  const s = (raw || "").trim().replace(/\.$/, "");
+): { text: string; targetLang?: "ar-SA" | "ur-PK" | "de-DE" | "fr-FR" | "es-ES" | "en-US"; urduAlphabet?: boolean } {
+  const original = (raw || "").trim();
+  const s = original.replace(/\.$/, "");
   const emojiLang: "ar-SA" | "ur-PK" | "de-DE" | "fr-FR" | "es-ES" | "en-US" | undefined =
     emoji === "🇩🇪"
       ? "de-DE"
@@ -571,15 +614,31 @@ export function parseAlphaNumSpeech(
   // 1. Arabic format: "ا - ألف (Alif)" or "٠ - صفر (0 - Zero)" or legacy "٠ (0) - صفر (Sifr)" / "ا (Alif)"
   const arDashMatch = s.match(/^([\u0621-\u064A\u0660-\u0669\u0679-\u06D3\u06F0-\u06F9]+)\s*-\s*([\u0600-\u06FF\s]+)\s*\([^)]+\)$/);
   if (arDashMatch) {
-    return { text: arDashMatch[2].trim(), targetLang: emojiLang === "ur-PK" ? "ur-PK" : "ar-SA" };
+    const targetLang = emojiLang === "ur-PK" ? "ur-PK" : "ar-SA";
+    // Urdu numbers: the online Urdu voice mumbles short single words ("ایک", "دو", "نو").
+    // Urdu and Hindi count with the same spoken words, and the Hindi voice says them clearly,
+    // so the number is spoken from its Hindi spelling (playOnlineTTS picks the Hindi voice for it).
+    if (targetLang === "ur-PK" && /^[۰-۹]+$/.test(arDashMatch[1])) {
+      const n = Number(arDashMatch[1].replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0)));
+      const spoken = URDU_NUMBER_SPEECH[n];
+      if (spoken) return { text: spoken, targetLang };
+    }
+    const urduName = targetLang === "ur-PK" ? urduLetterNames[arDashMatch[1]] : undefined;
+    if (urduName) return { text: urduName, targetLang, urduAlphabet: true };
+    const letterName = targetLang === "ar-SA" ? arabicLetterName(arDashMatch[1]) : undefined;
+    return { text: letterName ?? arDashMatch[2].trim(), targetLang };
   }
   const arLegacyNum = s.match(/^[\u0660-\u0669]+\s*\([^)]+\)\s*-\s*([^\s(]+)/);
   if (arLegacyNum) {
     return { text: arLegacyNum[1].trim(), targetLang: "ar-SA" };
   }
-  const arLegacyLet = s.match(/^([\u0621-\u064A])\s*\(([^)]+)\)$/);
+  const arLegacyLet = s.match(/^([\u0621-\u064A\u0679-\u06D3])\s*\(([^)]+)\)$/);
   if (arLegacyLet) {
-    return { text: arLegacyLet[1].trim(), targetLang: "ar-SA" };
+    const targetLang = emojiLang === "ur-PK" ? "ur-PK" : "ar-SA";
+    const urduName = targetLang === "ur-PK" ? urduLetterNames[arLegacyLet[1]] : undefined;
+    if (urduName) return { text: urduName, targetLang, urduAlphabet: true };
+    const letterName = targetLang === "ar-SA" ? arabicLetterName(arLegacyLet[1]) : undefined;
+    return { text: letterName ?? arLegacyLet[1], targetLang };
   }
 
   // 2. Foreign Numeral format: "0 - null (Zero)", "0 - zéro (Zero)", "0 - cero (Zero)"
@@ -642,7 +701,7 @@ export function parseAlphaNumSpeech(
     return { text: ch, targetLang: "en-US" };
   }
 
-  return { text: s, targetLang: emojiLang };
+  return { text: original, targetLang: emojiLang };
 }
 
 async function speakWord(
@@ -655,6 +714,7 @@ async function speakWord(
   const parsed = parseAlphaNumSpeech(text, emoji);
   let textToSpeak = parsed.text;
   if (!textToSpeak) return;
+  const playbackId = sentencePlaybackId;
   setSpeechSpeed(rate);
 
   // Only translate general board words when NOT speaking a language-specific Alphabet/Numeral card
@@ -671,7 +731,10 @@ async function speakWord(
   const hasArabicScript = /[\u0600-\u06FF]/.test(textToSpeak);
   const speechLang: string =
     parsed.targetLang ||
-    (lang === "ar-SA" || hasArabicScript ? "ar-SA" : lang === "ur-PK" ? "ur-PK" : "en-US");
+    (lang === "ur-PK" ? "ur-PK" : lang === "ar-SA" || hasArabicScript ? "ar-SA" : "en-US");
+
+  if (speechLang === "ar-SA") textToSpeak = arabicPausalSpeech(textToSpeak);
+  const useUrduVoice = speechLang === "ur-PK" && onlineVoiceFor(textToSpeak, "ur") === "ur";
 
   const profile = {
     boy: { pitch: 1.25, rateMultiplier: 1.0 },
@@ -680,7 +743,13 @@ async function speakWord(
     man: { pitch: 0.82, rateMultiplier: 0.92 },
   }[voiceType] || { pitch: 1.25, rateMultiplier: 1.0 };
 
-  const finalRate = Math.max(0.5, Math.min(1.5, rate * profile.rateMultiplier));
+  const finalRate = Math.max(0.5, Math.min(1.5, useUrduVoice ? rate : rate * profile.rateMultiplier));
+  const pitch = useUrduVoice ? 1 : profile.pitch;
+  const preferredVoice = speechLang === "ar-SA"
+    ? isSaudiVoice
+    : useUrduVoice
+      ? isPakistaniUrduVoice
+      : speechLang === "en-US" ? isUsEnglishVoice : undefined;
 
   // Check if a genuine system voice for the target language is installed on this device/browser
   let nativeVoiceFound = false;
@@ -691,8 +760,9 @@ async function speakWord(
     try {
       const voices = window.speechSynthesis.getVoices();
       if (voices && voices.length > 0) {
-        const match = voices.find((v) => {
+        const match = voices.find((v) => preferredVoice?.(v.lang)) ?? voices.find((v) => {
           const l = (v.lang || "").toLowerCase();
+          if (useUrduVoice) return l === "ur" || l.startsWith("ur-") || l.startsWith("ur_");
           if (langPrefix === "ur") return l.startsWith("ur") || l.startsWith("hi");
           return l.startsWith(langPrefix);
         });
@@ -706,12 +776,19 @@ async function speakWord(
     }
   }
 
+  if (preferredVoice && Platform.OS !== "web") {
+    const voices = await Speech.getAvailableVoicesAsync().catch(() => []);
+    if (playbackId !== sentencePlaybackId) return;
+    chosenVoice = voices.find((voice) => preferredVoice(voice.language))?.identifier;
+    nativeVoiceFound = Boolean(chosenVoice);
+  }
+
   // For Arabic, Urdu, German, French, or Spanish:
   // Play authentic online TTS audio stream so it always pronounces in the genuine native language!
   const isNonEnglishTarget = ["ar", "ur", "de", "fr", "es"].includes(langPrefix);
-  if (isNonEnglishTarget && (!nativeVoiceFound || parsed.targetLang)) {
+  if (isNonEnglishTarget && (!nativeVoiceFound || (parsed.targetLang && !preferredVoice))) {
     const ok = await playOnlineTTS(textToSpeak, langPrefix as "ar" | "ur" | "de" | "fr" | "es");
-    if (ok) return;
+    if (ok || playbackId !== sentencePlaybackId) return;
 
     return new Promise((resolve) => {
       try {
@@ -719,7 +796,7 @@ async function speakWord(
           language: speechLang,
           voice: chosenVoice,
           rate: finalRate,
-          pitch: profile.pitch,
+          pitch,
           onDone: () => resolve(),
           onError: () => resolve(),
           onStopped: () => resolve(),
@@ -739,14 +816,14 @@ async function speakWord(
         resolve();
       }
     };
-    const timer = setTimeout(finish, 5000);
+    const timer = setTimeout(finish, Math.max(5000, textToSpeak.length * 150 / finalRate + 3000));
 
     try {
       Speech.speak(textToSpeak, {
         language: speechLang,
         voice: chosenVoice,
         rate: finalRate,
-        pitch: profile.pitch,
+        pitch,
         onDone: () => {
           clearTimeout(timer);
           finish();

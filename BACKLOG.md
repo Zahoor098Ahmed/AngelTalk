@@ -4057,3 +4057,151 @@
     - `frontend/src/screens/AACBoardScreen.tsx`
     - `frontend/src/screens/AACBoardScreen.tsx.tmp.8028.6c3987e7a58e`
     - `.gitattributes`
+
+## 2026-12-03
+
+- **09:46:36 – 09:46:37** ⏱️ Active Coding Session (**1 min**)
+  - 📁 **Files Worked On (2):**
+    - `.gitignore`
+    - `docker-compose.yml`
+
+- **09:50:06 – 09:52:01** ⏱️ Active Coding Session (**2 min**)
+  - 📁 **Files Worked On (10):**
+    - `angel-talk-backend/.data/encrypted-backups/1146b5f21a4296254b236503d60569a45bd295535e363bf1c349691e206e62a8/daily/2026-11-24.json`
+    - `angel-talk-backend/.data/encrypted-backups/1146b5f21a4296254b236503d60569a45bd295535e363bf1c349691e206e62a8/daily/2026-11-25.json`
+    - `angel-talk-backend/.data/encrypted-backups/1146b5f21a4296254b236503d60569a45bd295535e363bf1c349691e206e62a8/daily/2026-11-26.json`
+    - `angel-talk-backend/.data/encrypted-backups/1146b5f21a4296254b236503d60569a45bd295535e363bf1c349691e206e62a8/daily/2026-11-27.json`
+    - `angel-talk-backend/.data/encrypted-backups/1146b5f21a4296254b236503d60569a45bd295535e363bf1c349691e206e62a8/daily/2026-11-28.json`
+    - `angel-talk-backend/.data/encrypted-backups/1146b5f21a4296254b236503d60569a45bd295535e363bf1c349691e206e62a8/daily/2026-11-29.json`
+    - `angel-talk-backend/.data/encrypted-backups/1146b5f21a4296254b236503d60569a45bd295535e363bf1c349691e206e62a8/daily/2026-11-30.json`
+    - `angel-talk-backend/.data/encrypted-backups/1146b5f21a4296254b236503d60569a45bd295535e363bf1c349691e206e62a8/daily/2026-12-01.json`
+    - `angel-talk-backend/.data/encrypted-backups/1146b5f21a4296254b236503d60569a45bd295535e363bf1c349691e206e62a8/daily/2026-12-02.json`
+    - `angel-talk-backend/.data/encrypted-backups/1146b5f21a4296254b236503d60569a45bd295535e363bf1c349691e206e62a8/metadata.json`
+
+- **10:10:38 – 10:22:18** ⏱️ Active Coding Session (**12 min**)
+  - 📁 **Files Worked On (18):**
+    - `angel-talk-backend/src/modules/auth/auth.service.ts`
+    - `angel-talk-backend/src/modules/auth/auth.controller.ts`
+    - `angel-talk-backend/src/modules/auth/auth.routes.ts`
+    - `frontend/src/modules/backendSync.ts.tmp.20344.78af59ea369f`
+    - `frontend/src/modules/backendSync.ts`
+    - `frontend/src/modules/backendSync.ts.tmp.20344.eed476a01941`
+    - `frontend/src/screens/AuthScreen.tsx`
+    - `frontend/App.tsx`
+    - `angel-talk-backend/.data/encrypted-backups/1146b5f21a4296254b236503d60569a45bd295535e363bf1c349691e206e62a8/latest.json`
+    - `angel-talk-backend/.data/encrypted-backups/1146b5f21a4296254b236503d60569a45bd295535e363bf1c349691e206e62a8/metadata.json`
+    - `frontend/src/screens/ParentSetupScreen.tsx`
+    - `frontend/.env`
+    - `frontend/src/modules/backendSync.ts.tmp.20344.5e00fb2343e5`
+    - `frontend/src/modules/cloudConnect.ts`
+    - `angel-talk-backend/.data/encrypted-backups/8e8d0b47a106f26e5fb62da27aea3ac8b7ac87527986fd0b932c587329c06e27/latest.json`
+    - `angel-talk-backend/.data/encrypted-backups/8e8d0b47a106f26e5fb62da27aea3ac8b7ac87527986fd0b932c587329c06e27/metadata.json`
+    - `angel-talk-backend/.data/encrypted-backups/7de954e13ebcfc7a0a07313e94141984b3c626f0865c6ee180686a2eccba54d1/latest.json`
+    - `angel-talk-backend/.data/encrypted-backups/7de954e13ebcfc7a0a07313e94141984b3c626f0865c6ee180686a2eccba54d1/metadata.json`
+
+- **10:37:02 – 12:22:13** ⏱️ Active Coding Session (**105 min**)
+  - 📁 **Files Worked On (30):**
+    - `angel-talk-backend/src/models/User.ts`
+    - `angel-talk-backend/src/modules/auth/auth.schema.ts`
+    - `angel-talk-backend/src/modules/auth/auth.service.ts`
+    - `angel-talk-backend/src/modules/auth/auth.service.ts.tmp.20344.9fc8c0c64757`
+    - `angel-talk-backend/src/modules/auth/auth.controller.ts`
+    - `angel-talk-backend/src/modules/auth/auth.controller.ts.tmp.20344.8705b241109b`
+    - `angel-talk-backend/src/modules/auth/auth.routes.ts`
+    - `angel-talk-backend/src/modules/sync/sync.service.ts.tmp.20344.79e8627c6311`
+    - `angel-talk-backend/src/modules/sync/sync.service.ts`
+    - `angel-talk-backend/src/modules/sync/sync.service.ts.tmp.20344.2fef41ff31c8`
+    - `angel-talk-backend/src/modules/children/children.service.ts`
+    - `all_food_words.json`
+    - `ANGEL_TALK_OVERVIEW.md`
+    - `README.md`
+    - `IMAGE_REVIEW.md`
+    - `fruits_words.json`
+    - `drinks_words.json`
+    - `DOCUMENTATION.md`
+    - `BACKEND_AND_DATABASE_WORKFLOW.md`
+    - `frontend/src/modules/backendSync.ts`
+    - `frontend/src/modules/countries.ts`
+    - `frontend/src/screens/AuthScreen.tsx`
+    - `frontend/src/screens/EnrollChildScreen.tsx`
+    - `frontend/src/screens/EnrollChildScreen.tsx.tmp.20344.03f88f024290`
+    - `frontend/src/screens/AccessibilityScreen.tsx.tmp.20344.1ae0bb4eb70a`
+    - `frontend/src/screens/AccessibilityScreen.tsx`
+    - `angel-talk-backend/.data/encrypted-backups/1146b5f21a4296254b236503d60569a45bd295535e363bf1c349691e206e62a8/latest.json`
+    - `angel-talk-backend/.data/encrypted-backups/1146b5f21a4296254b236503d60569a45bd295535e363bf1c349691e206e62a8/metadata.json`
+    - `angel-talk-backend/.data/encrypted-backups/ffe8e245d6931f741d61abdb1974ee11e77f03573b315503c85f935f7c9e53e6/latest.json`
+    - `angel-talk-backend/.data/encrypted-backups/ffe8e245d6931f741d61abdb1974ee11e77f03573b315503c85f935f7c9e53e6/metadata.json`
+
+- **12:28:22 – 12:44:38** ⏱️ Active Coding Session (**16 min**)
+  - 📁 **Files Worked On (6):**
+    - `frontend/src/modules/backendSync.ts`
+    - `frontend/src/modules/audio.ts`
+    - `frontend/.env`
+    - `angel-talk-backend/.data/encrypted-backups/1146b5f21a4296254b236503d60569a45bd295535e363bf1c349691e206e62a8/latest.json`
+    - `angel-talk-backend/.data/encrypted-backups/1146b5f21a4296254b236503d60569a45bd295535e363bf1c349691e206e62a8/metadata.json`
+    - `frontend/metro.config.js`
+
+- **12:57:15 – 13:04:44** ⏱️ Active Coding Session (**7 min**)
+  - 📁 **Files Worked On (4):**
+    - `frontend/src/modules/audio.ts`
+    - `angel-talk-backend/.data/encrypted-backups/1146b5f21a4296254b236503d60569a45bd295535e363bf1c349691e206e62a8/latest.json`
+    - `angel-talk-backend/.data/encrypted-backups/1146b5f21a4296254b236503d60569a45bd295535e363bf1c349691e206e62a8/metadata.json`
+    - `frontend/src/modules/backendSync.ts`
+
+- **13:16:21 – 13:17:25** ⏱️ Active Coding Session (**1 min**)
+  - 📁 **Files Worked On (5):**
+    - `.gitattributes`
+    - `frontend/src/modules/saudiArabic.ts`
+    - `frontend/src/modules/i18n.ts`
+    - `frontend/src/modules/audio.ts`
+    - `frontend/src/modules/tts.ts`
+
+- **13:29:34 – 13:29:34** ⏱️ Active Coding Session (**1 min**)
+  - 📁 **Files Worked On (2):**
+    - `README.md`
+    - `docker-compose.yml`
+
+- **14:24:08 – 14:24:08** ⏱️ Active Coding Session (**1 min**)
+  - 📁 **Files Worked On (1):**
+    - `.gitignore`
+
+- **14:36:19 – 14:54:19** ⏱️ Active Coding Session (**18 min**)
+  - 📁 **Files Worked On (11):**
+    - `.gitattributes`
+    - `README.md`
+    - `docker-compose.yml`
+    - `frontend/src/modules/backendSync.ts`
+    - `angel-talk-backend/.data/encrypted-backups/1146b5f21a4296254b236503d60569a45bd295535e363bf1c349691e206e62a8/latest.json`
+    - `angel-talk-backend/.data/encrypted-backups/1146b5f21a4296254b236503d60569a45bd295535e363bf1c349691e206e62a8/metadata.json`
+    - `angel-talk-backend/.data/encrypted-backups/e71c2876a4230126d35e5596e654f070360d173f64d02e83d23f0477d4f23050/latest.json`
+    - `angel-talk-backend/.data/encrypted-backups/e71c2876a4230126d35e5596e654f070360d173f64d02e83d23f0477d4f23050/metadata.json`
+    - `frontend/src/modules/saudiArabic.ts`
+    - `frontend/src/modules/audio.ts`
+    - `frontend/src/modules/tts.ts`
+
+- **15:03:41 – 15:45:31** ⏱️ Active Coding Session (**42 min**)
+  - 📁 **Files Worked On (13):**
+    - `angel-talk-backend/.data/encrypted-backups/e71c2876a4230126d35e5596e654f070360d173f64d02e83d23f0477d4f23050/latest.json`
+    - `angel-talk-backend/.data/encrypted-backups/e71c2876a4230126d35e5596e654f070360d173f64d02e83d23f0477d4f23050/metadata.json`
+    - `frontend/src/modules/saudiArabic.ts`
+    - `frontend/src/modules/audio.ts`
+    - `frontend/src/screens/AACBoardScreen.tsx`
+    - `.gitignore`
+    - `frontend/src/modules/audio.ts.tmp.20344.67f8e2688bb8`
+    - `frontend/src/modules/sedxbomyQ`
+    - `.gitattributes`
+    - `README.md`
+    - `docker-compose.yml`
+    - `frontend/src/modules/tts.ts`
+    - `frontend/src/modules/i18n.ts`
+
+- **16:16:13 – 16:22:06** ⏱️ Active Coding Session (**6 min**)
+  - 📁 **Files Worked On (8):**
+    - `angel-talk-backend/.data/encrypted-backups/1146b5f21a4296254b236503d60569a45bd295535e363bf1c349691e206e62a8/latest.json`
+    - `angel-talk-backend/.data/encrypted-backups/1146b5f21a4296254b236503d60569a45bd295535e363bf1c349691e206e62a8/metadata.json`
+    - `angel-talk-backend/src/modules/admin/admin.routes.ts`
+    - `angel-talk-admin/src/types/index.ts`
+    - `angel-talk-admin/src/pages/Users.tsx`
+    - `angel-talk-admin/src/pages/Children.tsx`
+    - `frontend/src/modules/cloudConnect.ts`
+    - `angel-talk-backend/tests/account.test.ts`

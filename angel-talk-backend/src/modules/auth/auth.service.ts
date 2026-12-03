@@ -6,6 +6,8 @@ import { User, IUser } from "../../models/User";
 import { RefreshToken } from "../../models/RefreshToken";
 import { Device } from "../../models/Device";
 import { AuditLog } from "../../models/AuditLog";
+import { Child } from "../../models/Child";
+import { FaceEmbedding } from "../../models/FaceEmbedding";
 import { TokenService } from "./token.service";
 import {
   BadRequestError,
@@ -26,6 +28,9 @@ export class AuthService {
     role?: UserRole;
     phoneNumber?: string;
     pin?: string;
+    country?: string;
+    childLimit?: number;
+    termsAccepted?: boolean;
   }): Promise<{ user: Partial<IUser>; accessToken: string; refreshToken: string }> {
     if (data.role === "admin" || data.role === "superadmin") {
       throw new ForbiddenError("Cannot register as administrative user");
@@ -52,6 +57,9 @@ export class AuthService {
       pinHash,
       status: "active",
       tokenVersion: 1,
+      country: data.country,
+      childLimit: data.childLimit,
+      termsAcceptedAt: data.termsAccepted ? new Date() : undefined,
     });
 
     const authUser: AuthenticatedUser = {
@@ -86,6 +94,8 @@ export class AuthService {
         fullName: user.fullName,
         role: user.role,
         hasPin: !!pinHash,
+        country: user.country,
+        childLimit: user.childLimit,
       } as Partial<IUser>,
       accessToken,
       refreshToken,
@@ -203,6 +213,8 @@ export class AuthService {
         role: user.role,
         hasPin: !!user.pinHash,
         mfaEnabled: user.mfaEnabled,
+        country: user.country,
+        childLimit: user.childLimit,
       } as Partial<IUser>,
       accessToken,
       refreshToken,
@@ -294,6 +306,62 @@ export class AuthService {
       const tokenHash = TokenService.hashToken(rawToken);
       await RefreshToken.updateOne({ tokenHash }, { revokedAt: new Date() });
     }
+  }
+
+  /** The signed-in parent's profile, fresh from the database (sign-up details included). */
+  public static async getProfile(userId: string): Promise<Partial<IUser> & { childCount: number }> {
+    const user = await User.findById(userId).lean();
+    if (!user) throw new NotFoundError("User not found");
+    const childCount = await Child.countDocuments({ ownerId: userId, deletedAt: null });
+    return {
+      _id: user._id,
+      email: user.email,
+      fullName: user.fullName,
+      role: user.role,
+      phoneNumber: user.phoneNumber,
+      country: user.country,
+      childLimit: user.childLimit,
+      childCount,
+    };
+  }
+
+  /** The parent changes how many children may use the app (Settings). Never below the children already added. */
+  public static async setChildLimit(userId: string, childLimit: number): Promise<{ childLimit: number; childCount: number }> {
+    const childCount = await Child.countDocuments({ ownerId: userId, deletedAt: null });
+    if (childLimit < childCount) {
+      throw new BadRequestError(`You already have ${childCount} children in the app. Remove a child first, or choose ${childCount} or more.`);
+    }
+    await User.updateOne({ _id: userId }, { $set: { childLimit } });
+    return { childLimit, childCount };
+  }
+
+  /** How many more children this account may add (Infinity for older accounts without a limit). */
+  public static async childSlotsLeft(userId: string): Promise<number> {
+    const user = await User.findById(userId).select("childLimit").lean();
+    if (!user?.childLimit) return Infinity;
+    const childCount = await Child.countDocuments({ ownerId: userId, deletedAt: null });
+    return Math.max(0, user.childLimit - childCount);
+  }
+
+  /**
+   * Permanently deletes the parent's account and everything tied to it
+   * (Google Play requires an in-app way to delete an account).
+   */
+  public static async deleteAccount(userId: string): Promise<void> {
+    await Promise.all([
+      Child.deleteMany({ ownerId: userId }),
+      FaceEmbedding.deleteMany({ ownerId: userId }),
+      RefreshToken.deleteMany({ userId }),
+      Device.deleteMany({ userId }),
+    ]);
+    await User.deleteOne({ _id: userId });
+    await AuditLog.create({
+      actorId: userId,
+      action: "user.account_deleted",
+      targetType: "user",
+      targetId: userId,
+      meta: {},
+    });
   }
 
   public static async logoutAll(userId: string): Promise<void> {

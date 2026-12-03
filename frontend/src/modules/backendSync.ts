@@ -1,13 +1,23 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { NativeModules, Platform } from "react-native";
 import { cloudProfile } from "./cloudProfiles";
 import type { ChildProfile } from "../types";
 
-export const BACKEND_URL =
-  (typeof process !== "undefined" && process.env?.EXPO_PUBLIC_BACKEND_URL) || "http://localhost:4000";
+const sourceCode = __DEV__ && Platform.OS !== "web" ? NativeModules.SourceCode : undefined;
+const scriptUrl: string | undefined = sourceCode?.getConstants?.().scriptURL ?? sourceCode?.scriptURL;
+const metroOrigin = __DEV__ && Platform.OS === "web" && typeof window !== "undefined"
+  ? window.location.origin
+  : scriptUrl?.match(/^(https?:\/\/[^/]+)/)?.[1];
+
+export const BACKEND_URL = metroOrigin
+  ? `${metroOrigin}/angel-talk-backend`
+  : process.env.EXPO_PUBLIC_BACKEND_URL || "http://localhost:4000";
 
 const ACCESS_TOKEN_KEY = "angeltalk_access_token";
 const REFRESH_TOKEN_KEY = "angeltalk_refresh_token";
 const PIN_TOKEN_KEY = "angeltalk_pin_token";
+/** set only by the parent sign-up / sign-in screen */
+const PARENT_KEY = "angeltalk_parent_account_email";
 
 export interface SyncStatus {
   isSyncing: boolean;
@@ -60,6 +70,8 @@ export async function clearTokens(): Promise<void> {
     AsyncStorage.removeItem(ACCESS_TOKEN_KEY),
     AsyncStorage.removeItem(REFRESH_TOKEN_KEY),
     AsyncStorage.removeItem(PIN_TOKEN_KEY),
+    AsyncStorage.removeItem(PARENT_KEY),
+    AsyncStorage.removeItem("angeltalk_child_limit"),
   ]);
 }
 
@@ -132,6 +144,87 @@ export async function authFetch(endpoint: string, options: RequestInit = {}): Pr
   return res;
 }
 
+/** The server's own reason (e.g. "Password must contain at least one number"), never a raw status code. */
+function serverMessage(json: { message?: string; issues?: { message?: string }[] } | null, fallback: string): string {
+  const first = json?.issues?.find((i) => i?.message)?.message;
+  return first || json?.message || fallback;
+}
+
+/** fetch that never hangs and says plainly when the server cannot be reached */
+async function postJson(path: string, body: unknown): Promise<{ res: Response; json: any }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const res = await fetch(`${BACKEND_URL}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    const json = await res.json().catch(() => null);
+    return { res, json };
+  } catch {
+    throw new Error("Cannot reach the Angel Talk server. Check your internet connection and try again.");
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function saveAuthSession(res: Response, json: any, fallback: string) {
+  if (!res.ok) throw new Error(serverMessage(json, fallback));
+  const data = json?.data;
+  if (typeof data?.accessToken !== "string" || !data.accessToken ||
+      typeof data?.refreshToken !== "string" || !data.refreshToken) {
+    const isMetroPage = __DEV__ && metroOrigin && res.headers.get("content-type")?.includes("text/html");
+    if (isMetroPage) {
+      throw new Error("This Expo session cannot reach the Angel Talk API. Reopen the updated Expo project and try again.");
+    }
+    throw new Error("The Angel Talk server returned an unexpected response. Please try again.");
+  }
+  await setTokens(data.accessToken, data.refreshToken);
+  await rememberChildLimit(data.user?.childLimit);
+  return data;
+}
+
+/**
+ * True only when a parent signed up / signed in on the sign-in screen.
+ * Older versions signed every install into a hidden automatic account; those tokens do not count
+ * (they are cleared here, so the parent is asked to create a real account).
+ */
+export async function isSignedIn(): Promise<boolean> {
+  const [parent, refresh] = await Promise.all([AsyncStorage.getItem(PARENT_KEY), AsyncStorage.getItem(REFRESH_TOKEN_KEY)]);
+  if (parent && refresh) return true;
+  if (refresh && !parent) await clearTokens();
+  return false;
+}
+
+/** Remember that a real parent account (not a hidden automatic one) is signed in on this phone. */
+export async function markParentSignedIn(email: string): Promise<void> {
+  await AsyncStorage.setItem(PARENT_KEY, email);
+}
+
+/** The signed-in parent's email, or null. */
+export async function signedInParentEmail(): Promise<string | null> {
+  return AsyncStorage.getItem(PARENT_KEY);
+}
+
+/** Sign out on this phone (the server forgets this session too, when it can be reached). */
+export async function backendLogout(): Promise<void> {
+  const refreshToken = await AsyncStorage.getItem(REFRESH_TOKEN_KEY);
+  if (refreshToken) await postJson("/api/v1/auth/logout", { refreshToken }).catch(() => undefined);
+  await clearTokens();
+}
+
+/** Permanently deletes the parent's account on the server, then signs out here. */
+export async function backendDeleteAccount(): Promise<void> {
+  const res = await authFetch("/api/v1/auth/me", { method: "DELETE" });
+  if (!res.ok) {
+    const json = await res.json().catch(() => null);
+    throw new Error(serverMessage(json, "Could not delete the account. Please try again."));
+  }
+  await clearTokens();
+}
+
 /**
  * Register account with backend
  */
@@ -141,39 +234,62 @@ export async function backendRegister(data: {
   fullName: string;
   role?: string;
   pin?: string;
+  country?: string;
+  childLimit?: number;
+  phoneNumber?: string;
+  termsAccepted?: boolean;
 }) {
-  const res = await fetch(`${BACKEND_URL}/api/v1/auth/register`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
-  });
-  const json = await res.json();
-  if (!res.ok) {
-    throw new Error(json.message || "Registration failed");
+  const { res, json } = await postJson("/api/v1/auth/register", data);
+  return saveAuthSession(res, json, "Registration failed");
+}
+
+// ---------- number of children the parent chose ----------
+
+const CHILD_LIMIT_KEY = "angeltalk_child_limit";
+
+async function rememberChildLimit(limit: unknown): Promise<void> {
+  if (typeof limit === "number" && limit > 0) await AsyncStorage.setItem(CHILD_LIMIT_KEY, String(limit));
+  else await AsyncStorage.removeItem(CHILD_LIMIT_KEY);
+}
+
+/** How many children may use the app on this account (null = no limit, e.g. older accounts). */
+export async function getChildLimit(): Promise<number | null> {
+  const raw = await AsyncStorage.getItem(CHILD_LIMIT_KEY);
+  const n = raw ? Number(raw) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** Parent changes the number of children in Settings; the server checks it is not below the children already added. */
+export async function updateChildLimit(childLimit: number): Promise<number> {
+  const res = await authFetch("/api/v1/auth/me/child-limit", { method: "PATCH", body: JSON.stringify({ childLimit }) });
+  const json = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(serverMessage(json, "Could not change the number of children."));
+  await rememberChildLimit(json?.data?.childLimit ?? childLimit);
+  return json?.data?.childLimit ?? childLimit;
+}
+
+/** Refresh the saved limit from the server (it can be changed on another device). Quietly does nothing offline. */
+export async function refreshChildLimit(): Promise<void> {
+  try {
+    const res = await authFetch("/api/v1/auth/me");
+    if (!res.ok) return;
+    const json = await res.json();
+    await rememberChildLimit(json?.data?.user?.childLimit);
+  } catch {
+    /* offline: keep the saved one */
   }
-  if (json.data?.accessToken && json.data?.refreshToken) {
-    await setTokens(json.data.accessToken, json.data.refreshToken);
-  }
-  return json.data;
 }
 
 /**
  * Sign In with backend
  */
 export async function backendLogin(email: string, pass: string) {
-  const res = await fetch(`${BACKEND_URL}/api/v1/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password: pass }),
+  const { res, json } = await postJson("/api/v1/auth/login", {
+    email,
+    password: pass,
+    platform: Platform.OS === "ios" || Platform.OS === "android" ? Platform.OS : "web",
   });
-  const json = await res.json();
-  if (!res.ok) {
-    throw new Error(json.message || "Sign in failed");
-  }
-  if (json.data?.accessToken && json.data?.refreshToken) {
-    await setTokens(json.data.accessToken, json.data.refreshToken);
-  }
-  return json.data;
+  return saveAuthSession(res, json, "Sign in failed");
 }
 
 /** Kept for older callers; private boards are never uploaded or pulled. */

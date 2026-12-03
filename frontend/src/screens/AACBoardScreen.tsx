@@ -5,7 +5,6 @@ import Text from "../components/AppText";
 import TextInput from "../components/AppTextInput";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import * as Speech from "expo-speech";
 import { ALL_VERB_FORMS, ALL_NOUN_FORMS, type NounFormKey, type ChildProfile, type CustomCategory, type CustomWord, type TabScreen } from "../types";
 import { nounFormsOf } from "../modules/nounForms";
 import { useSettings } from "../context/SettingsContext";
@@ -658,6 +657,10 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
   }, [currentId]);
   const current = currentId ? getCategory(currentId) : null;
   const folderName = (current?.seedName || current?.name)?.toLowerCase();
+  const rightAlignedAlphabet =
+    folderName === "arabic alphabets" ||
+    folderName === "english alphabets lowercase" ||
+    folderName === "urdu alphabets";
   const pictureOptions = useMemo(() => boardPictureOptions(current), [current, tick]);
   const cols = Math.max(1, Math.min(preferredCols, Math.floor((gridW - 16) / 98)));
   const tileW = (gridW - 16) / cols - 12; // grid side padding 8 + cell padding 6 on each side
@@ -940,10 +943,9 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
     recordWordUsage(child.id, w.label);
     recordWordUseByWordId(w.id);
     const isPhraseMode = boardMode === "phrase";
-    const spokenText = wordLabel(w.phrase || w.label, lang);
     // Instant clear pronunciation of tapped card in selected voice / card language
     void playWord(
-      { label: spokenText, phrase: spokenText, emoji: w.emoji, audioUri: w.audioUri, useTextToSpeech: w.useTextToSpeech },
+      { label: w.label, phrase: w.phrase, emoji: w.emoji, audioUri: w.audioUri, useTextToSpeech: w.useTextToSpeech },
       lang,
       settings.speechRate,
       voiceType,
@@ -1031,9 +1033,7 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
   function attentionMistake() {
     selectFeedback();
     recordCorrectionUsed(child.id);
-    const msg = t("iMadeMistake", lang);
-    Speech.stop();
-    Speech.speak(msg, { language: lang, rate: settings.speechRate, pitch: 1 });
+    void playWord({ label: t("iMadeMistake", lang), useTextToSpeech: true }, lang, settings.speechRate, voiceType);
     Alert.alert(t("iMadeMistake", lang), t("undoOrClearMsg", lang), [
       { text: t("closeBtn", lang), style: "cancel" },
       { text: t("undoLastWordBtn", lang), style: "default", onPress: () => undoLastChip() },
@@ -1272,7 +1272,7 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
         <ScrollView
           ref={gridScrollRef}
           style={styles.gridScroll}
-          contentContainerStyle={styles.grid}
+          contentContainerStyle={[styles.grid, rightAlignedAlphabet && styles.rightToLeftAlphabetGrid]}
           // Android: tiles scrolled off screen are not drawn, so long folders (163 animals) scroll smoothly
           removeClippedSubviews={Platform.OS === "android"}
           onLayout={(e) => {
@@ -2178,6 +2178,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingTop: 4,
     paddingBottom: 20,
+  },
+  rightToLeftAlphabetGrid: {
+    direction: "ltr",
+    flexDirection: "row-reverse",
   },
   cell: {
     padding: 6,

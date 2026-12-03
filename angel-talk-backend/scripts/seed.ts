@@ -407,25 +407,27 @@ export async function seedAll(options: { closeConnection?: boolean } = { closeCo
 
   // 1. SEED SUPERADMIN USER
   const passwordHash = await bcrypt.hash(env.ADMIN_PASSWORD, 12);
-  const pinHash = await bcrypt.hash("9999", 10);
+  const pinHash = env.NODE_ENV === "production" ? undefined : await bcrypt.hash("9999", 10);
+  const adminDefaults = {
+    passwordHash,
+    fullName: "Angel Talk Sovereign Administrator",
+    role: "superadmin",
+    status: "active",
+    pinHash,
+    tokenVersion: 1,
+  };
   await User.findOneAndUpdate(
     { email: env.ADMIN_EMAIL.toLowerCase() },
-    {
-      passwordHash,
-      fullName: "Angel Talk Sovereign Administrator",
-      role: "superadmin",
-      status: "active",
-      pinHash,
-      tokenVersion: 1,
-    },
+    env.NODE_ENV === "production" ? { $setOnInsert: adminDefaults } : adminDefaults,
     { upsert: true, new: true }
   );
-  console.log(`✅ [USERS] Seeded Superadmin: ${env.ADMIN_EMAIL} (username: angeltalkadmin, password: ${env.ADMIN_PASSWORD})`);
+  // never print the password: logs are kept and read on servers
+  console.log(`✅ [USERS] Superadmin seed checked: ${env.ADMIN_EMAIL}`);
 
   // Demo family, verbs, schedule and board are only for local demos (SEED_DEMO=true). The real
   // database holds only what the app sends and the app's own content (npm run seed:catalog).
-  if (process.env.SEED_DEMO !== "true") {
-    console.log("ℹ️ Demo data skipped (set SEED_DEMO=true to add the demo family).");
+  if (env.NODE_ENV === "production" || process.env.SEED_DEMO !== "true") {
+    console.log("ℹ️ Demo data skipped.");
     if (options.closeConnection) {
       await mongoose.connection.close();
       process.exit(0);
