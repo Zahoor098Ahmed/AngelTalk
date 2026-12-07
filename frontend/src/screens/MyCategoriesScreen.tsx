@@ -1306,7 +1306,10 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
         setVoiceRawTranscript(text);
         scheduleVoiceParse(text, 0);
       },
-      onError: () => setVoiceListening(false),
+      onError: (message) => {
+        setVoiceListening(false);
+        Alert.alert("Voice input", message);
+      },
       onEnd: () => setVoiceListening(false),
     });
   }
@@ -1430,13 +1433,17 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
     startListening({
       lang: recognitionLang,
       accumulate: true,
+      initialText: target === "words" ? bulkWordsText : undefined,
       onPartial: (text) => {
         handleBulkVoiceInput(text, target);
       },
       onFinal: (text) => {
         handleBulkVoiceInput(text, target);
       },
-      onError: () => setBulkVoiceActive(null),
+      onError: (message) => {
+        setBulkVoiceActive(null);
+        Alert.alert("Voice input", message);
+      },
       onEnd: () => setBulkVoiceActive(null),
     });
   }

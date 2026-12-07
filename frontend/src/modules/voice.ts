@@ -362,6 +362,7 @@ export async function startListening(h: VoiceHandlers): Promise<boolean> {
       if (sr.isRecognitionAvailable()) {
         const ok = await startNativeSpeech(sr, h, lang);
         if (ok) return true;
+        if (activeHandlers !== h) return false;
         if (micState.status === "error") {
           activeHandlers = null;
           return false;
@@ -378,7 +379,7 @@ export async function startListening(h: VoiceHandlers): Promise<boolean> {
     if (ok) {
       nativeRecording = true;
       listening = true;
-      h.onPartial?.("Listening… 🎙️");
+      setMic({ status: "listening", error: null });
       return true;
     }
   } catch (err: any) {
@@ -387,6 +388,7 @@ export async function startListening(h: VoiceHandlers): Promise<boolean> {
 
   activeHandlers = null;
   listening = false;
+  h.onError?.("Could not start the microphone. Check microphone access in your device settings.");
   return false;
 }
 
@@ -433,8 +435,8 @@ async function wantsOnDevice(sr: NativeSR, lang: string): Promise<boolean> {
   try {
     if (!sr.supportsOnDeviceRecognition()) return false;
     const { installedLocales } = await sr.getSupportedLocales({});
-    const base = lang.split("-")[0].toLowerCase();
-    return installedLocales.some((l) => l.toLowerCase() === lang.toLowerCase() || l.toLowerCase().split(/[-_]/)[0] === base);
+    const normalize = (locale: string) => locale.toLowerCase().replace(/_/g, "-");
+    return installedLocales.some((locale) => normalize(locale) === normalize(lang));
   } catch {
     return false;
   }
@@ -443,14 +445,15 @@ async function wantsOnDevice(sr: NativeSR, lang: string): Promise<boolean> {
 async function startNativeSpeech(sr: NativeSR, h: VoiceHandlers, lang: string): Promise<boolean> {
   setMic({ status: "starting", level: 0, error: null });
   const perm = await sr.requestPermissionsAsync().catch(() => ({ granted: false }));
+  if (activeHandlers !== h || isExplicitlyStopped) return false;
   if (!perm.granted) {
-    const message = micErrorText("not-allowed") as string;
+    const message = "Allow microphone access for Angel Talk in your device settings.";
     setMic({ status: "error", error: message });
     h.onError?.(message);
     return false;
   }
-  if (activeHandlers !== h) return false;
   const onDevice = await wantsOnDevice(sr, lang);
+  if (activeHandlers !== h || isExplicitlyStopped) return false;
 
   clearNativeSubs();
   let accumulated = (h.initialText || "").trim();
@@ -465,7 +468,7 @@ async function startNativeSpeech(sr: NativeSR, h: VoiceHandlers, lang: string): 
     }),
     sr.addListener("result", (e: { isFinal: boolean; results: { transcript: string }[] }) => {
       const text = (e.results?.[0]?.transcript || "").trim();
-      if (!text || !activeHandlers) return;
+      if (!text || activeHandlers !== h) return;
       if (micState.status !== "hearing") setMic({ status: "hearing" });
       resetSilenceTimeout();
       if (!activeHandlers.accumulate) {
@@ -490,6 +493,8 @@ async function startNativeSpeech(sr: NativeSR, h: VoiceHandlers, lang: string): 
       const message =
         code === "network"
           ? "No internet, and this language's offline speech pack isn't on the phone yet. Android is downloading it — connect to Wi-Fi once, then the mic works offline."
+          : code === "language-not-supported" || code === "language-unavailable"
+            ? "This speech language is unavailable. Check the speech language settings on your phone and try again."
           : micErrorText(code) ?? `Microphone problem (${code}).`;
       isExplicitlyStopped = true;
       setMic({ status: "error", level: 0, error: message });
@@ -504,11 +509,13 @@ async function startNativeSpeech(sr: NativeSR, h: VoiceHandlers, lang: string): 
     }),
     sr.addListener("end", () => {
       // Older Android ends after a pause even in continuous mode: keep listening until the user taps
-      if (!isExplicitlyStopped && activeHandlers?.accumulate) {
+      if (!isExplicitlyStopped && activeHandlers === h && h.accumulate) {
+        nativeSRActive = false;
         setTimeout(() => {
-          if (!isExplicitlyStopped && activeHandlers) {
+          if (!isExplicitlyStopped && activeHandlers === h) {
             try {
               sr.start(nativeOptions);
+              nativeSRActive = true;
             } catch {
               finishNativeSession();
             }
@@ -523,16 +530,13 @@ async function startNativeSpeech(sr: NativeSR, h: VoiceHandlers, lang: string): 
   const nativeOptions = {
     lang,
     interimResults: true,
-    continuous: true,
+    // Android recognition services vary in their support for segmented audio.
+    // Use standard utterances there and restart to collect the next phrase.
+    continuous: Platform.OS !== "android",
     maxAlternatives: 1,
     requiresOnDeviceRecognition: onDevice,
     addsPunctuation: false,
     volumeChangeEventOptions: { enabled: true, intervalMillis: 150 },
-    // Don't cut the speaker off during short thinking pauses
-    androidIntentOptions: {
-      EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS: 8000,
-      EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS: 8000,
-    },
   };
   try {
     sr.start(nativeOptions);
@@ -545,6 +549,7 @@ async function startNativeSpeech(sr: NativeSR, h: VoiceHandlers, lang: string): 
   }
   nativeSRActive = true;
   listening = true;
+  resetSilenceTimeout();
   console.log(`[voice] native recognizer started (${lang}, ${onDevice ? "offline" : "online"})`);
   return true;
 }
@@ -599,6 +604,10 @@ export async function stopListening(): Promise<void> {
       }
     }
   }
+  if (nativeSubs.length > 0) {
+    finishNativeSession();
+    return;
+  }
 
   // Web: stop() makes the browser send the final words, then onend fires -> finishWebSession
   if (webInstance && activeHandlers && !nativeRecording) {
@@ -624,15 +633,12 @@ export async function stopListening(): Promise<void> {
     }
     webInstance = null;
   }
-  handlers?.onEnd?.();
-
   // Stop native recording and transcribe
   if (nativeRecording) {
     nativeRecording = false;
     try {
       const uri = await stopRecordingTemp();
       if (uri && handlers) {
-        handlers.onPartial?.("Processing speech… ⏳");
         const langHint = (handlers.lang || "en").split("-")[0];
         const res = await transcribeAudio(uri, langHint);
         if (res.text) {
@@ -648,5 +654,7 @@ export async function stopListening(): Promise<void> {
     } finally {
       handlers?.onEnd?.();
     }
+  } else {
+    handlers?.onEnd?.();
   }
 }

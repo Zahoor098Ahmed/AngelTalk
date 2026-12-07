@@ -8,9 +8,8 @@ import * as ImagePicker from "expo-image-picker";
 import type { CustomCategory } from "../types";
 import { useSettings } from "../context/SettingsContext";
 import { speak } from "../modules/tts";
-import { startRecording, stopRecordingTemp } from "../modules/audio";
-import { voiceAvailable, startListening, stopListening } from "../modules/voice";
-import { transcribeAudio, isAiConfigured, generateWordImage } from "../modules/aiImage";
+import { startListening, stopListening } from "../modules/voice";
+import { generateWordImage } from "../modules/aiImage";
 import { saveImage } from "../modules/imageLibrary";
 import {
   searchImages,
@@ -44,7 +43,6 @@ const CAT_ICONS = ["📁", "💬", "🍎", "🙂", "👪", "🏃", "🎨", "🧩
 
 export default function AddByVoiceScreen({ visible, onClose, onSaved, presetCategoryId, childMode }: Props) {
   const { settings } = useSettings();
-  const langHint = (settings.language || "en-US").split("-")[0];
   const tt = (k: TKey) => t(k, settings.language);
 
   const [step, setStep] = useState<Step>("speak");
@@ -111,44 +109,28 @@ export default function AddByVoiceScreen({ visible, onClose, onSaved, presetCate
   // --- step 1: speak ---
   async function toggleMic() {
     if (recording) {
-      setRecording(false);
-      if (voiceAvailable()) {
-        await stopListening();
-        setStep("confirm");
-        return;
-      }
-      const uri = await stopRecordingTemp();
-      if (!isAiConfigured() || !uri) {
-        setStep("confirm");
-        return;
-      }
       setThinking(tt("avThinkingListening"));
-      const res = await transcribeAudio(uri, langHint);
+      await stopListening();
       setThinking(null);
-      setWord(res.text ?? "");
       setStep("confirm");
       return;
     }
 
-    // Free live speech recognition (web / native build). Falls back to record.
-    if (voiceAvailable()) {
-      const started = await startListening({
-        lang: settings.language || "en-US",
-        onPartial: (t) => t && setWord(t),
-        onFinal: (t) => t && setWord(t),
-        onEnd: () => setRecording(false),
-        onError: () => setRecording(false),
-      });
-      if (started) {
-        setWord("");
-        setRecording(true);
-        return;
-      }
-    }
-
-    const ok = await startRecording();
-    if (!ok) return Alert.alert(tt("avMicPermission"));
+    setWord("");
     setRecording(true);
+    setThinking(tt("avThinkingListening"));
+    await startListening({
+      lang: settings.language || "en-US",
+      accumulate: true,
+      onPartial: setWord,
+      onFinal: setWord,
+      onEnd: () => setRecording(false),
+      onError: (message) => {
+        setRecording(false);
+        Alert.alert("Voice input", message);
+      },
+    });
+    setThinking(null);
   }
 
   // --- step 3: image ---
