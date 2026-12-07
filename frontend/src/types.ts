@@ -208,11 +208,11 @@ export interface AppSettings {
   visibleVerbForms?: VerbFormKey[];
   /** Noun forms shown in the noun popup (Apple / Apples / Apple's / Apples'). Default: all four. */
   visibleNounForms?: NounFormKey[];
-  /** Talk board tiles per row; 0 = automatic (fits the screen). */
+  /** Home and Talk board tiles per row; 0 = automatic. */
   tilesPerRow?: number;
   /** Home page: name colour a parent picked for a category (category id -> colour). Unset = the category's own colour. */
   categoryNameColors?: Record<string, string>;
-  /** Home page categories per row; 0 = automatic (fits the screen). */
+  /** Legacy Home-only preference used when loading older settings. */
   homeTilesPerRow?: number;
 }
 

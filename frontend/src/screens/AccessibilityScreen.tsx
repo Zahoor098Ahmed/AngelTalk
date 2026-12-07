@@ -24,7 +24,6 @@ const SETTINGS_LANGUAGES = LANGUAGES.filter((l) => l.code === "en-US" || l.code 
 /** 0 = automatic (fits the screen). */
 const TILES_PER_ROW = [0, 1, 2, 3, 4, 5, 6, 7];
 /** Home page categories per row; 0 = automatic. */
-const HOME_PER_ROW = [0, 2, 3, 4, 5, 6, 7];
 /** Colours a parent can give a category name on the Home page. */
 const NAME_COLORS = ["#1F2937", "#0F766E", "#2563EB", "#7C3AED", "#DB2777", "#DC2626", "#EA580C", "#CA8A04", "#16A34A", "#0891B2", "#6B7280", "#92400E"];
 const RATES: { key: "setSlow" | "setNormal" | "setFast"; value: number }[] = [
@@ -226,7 +225,7 @@ export default function AccessibilityScreen({ onBack }: Props) {
               </Pressable>
             ))}
           </View>
-          <Text style={styles.sectionTitle}>{lang === "ar-SA" ? "لوحة الكلام" : "Talk board"}</Text>
+          <Text style={styles.sectionTitle}>{ar ? "الرئيسية ولوحة الكلام" : lang === "ur-PK" ? "ہوم اور ٹاک بورڈ" : "Home and Talk board"}</Text>
           <Text style={styles.subLabel}>{t("setTilesPerRow", lang)}</Text>
           <View style={styles.segRow}>
             {TILES_PER_ROW.map((n) => {
@@ -250,19 +249,6 @@ export default function AccessibilityScreen({ onBack }: Props) {
             </View>
             <Text style={styles.colorEntryArrow}>›</Text>
           </Pressable>
-
-          {/* ---- Home page: categories per row ---- */}
-          <Text style={styles.subLabel}>{ar ? "عدد الفئات في كل صف (الصفحة الرئيسية)" : "Categories per row (Home page)"}</Text>
-          <View style={styles.segRow}>
-            {HOME_PER_ROW.map((n) => {
-              const on = (settings.homeTilesPerRow ?? 0) === n;
-              return (
-                <Pressable key={n} onPress={() => update({ homeTilesPerRow: n })} style={[styles.seg, on && styles.segOn]}>
-                  <Text style={[styles.segText, on && { color: "white" }]}>{n === 0 ? (ar ? "تلقائي" : "Auto") : n}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
 
           {/* ---- verb forms ---- */}
           <Text style={styles.sectionTitle}>

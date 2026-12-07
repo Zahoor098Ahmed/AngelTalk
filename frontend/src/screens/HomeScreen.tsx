@@ -41,15 +41,14 @@ interface Props {
   onOpenCategory?: (categoryId: string) => void;
 }
 
-function homeNameSize(name: string, cardW: number): number {
+function homeNameSize(name: string, inner: number): number {
   // never cut: the longest word fits on one line, and the whole name fits in about 3 lines
   const text = (name || "").trim();
   const longest = text.split(/\s+/).reduce((m, p) => Math.max(m, p.length), 1);
-  const inner = cardW - 22;
   const byWord = inner / (longest * 0.6);
   const byLines = (inner * 3) / (Math.max(1, text.length) * 0.62);
   // bigger cards (tablets) get bigger names, up to 20
-  return Math.round(Math.max(11, Math.min(cardW >= 220 ? 20 : 17, byWord, byLines)));
+  return Math.round(Math.max(inner < 60 ? 9 : 11, Math.min(inner >= 198 ? 20 : 17, byWord, byLines)));
 }
 
 export default function HomeScreen(props: Props) {
@@ -82,13 +81,20 @@ export default function HomeScreen(props: Props) {
   const windowW = Platform.OS === "web" && typeof window !== "undefined" && window.outerWidth > 0 ? Math.min(width, window.outerWidth) : width;
   // phones 2, every iPad / tablet (768–1099, incl. iPad Pro 12.9") 3, laptop / desktop 4
   const autoColumns = windowW >= 1100 ? 4 : windowW >= 560 ? 3 : 2;
-  const preferredColumns = Math.min(settings.homeTilesPerRow || autoColumns, 7);
+  const selectedColumns = settings.tilesPerRow ?? 0;
   const bodyWidth = isTablet ? Math.min(width, HOME_BODY_MAX_WIDTH) : width;
   const bodyPadding = isTablet ? HOME_TABLET_PADDING : isSmallPhone ? HOME_COMPACT_PADDING : HOME_PADDING;
   const gridW = Math.max(0, bodyWidth - 2 * bodyPadding);
-  // a card is never narrower than 120 px, so names stay readable
-  const columns = Math.max(1, Math.min(preferredColumns, Math.floor((gridW + HOME_CARD_GAP) / (120 + HOME_CARD_GAP))));
-  const cardW = Math.floor((gridW - HOME_CARD_GAP * (columns - 1)) / columns);
+  const columns = selectedColumns > 0
+    ? Math.min(selectedColumns, 7)
+    : Math.max(1, Math.min(autoColumns, Math.floor((gridW + HOME_CARD_GAP) / (120 + HOME_CARD_GAP))));
+  const cardGap = selectedColumns > 0 && gridW / columns < 80 ? 4 : HOME_CARD_GAP;
+  const cardW = Math.max(0, Math.floor((gridW - cardGap * (columns - 1)) / columns));
+  const cardPadding = cardW < 80 ? 3 : 10;
+  const pictureTextSize = Math.min(26, Math.max(10, Math.floor(cardW / 2)));
+  const categoryRows = Array.from({ length: Math.ceil(categories.length / columns) }, (_, row) =>
+    categories.slice(row * columns, (row + 1) * columns),
+  );
   const lang = settings.language;
   const tr = (en: string, ar: string, ur: string) => (lang === "ar-SA" ? ar : lang === "ur-PK" ? ur : en);
 
@@ -209,43 +215,51 @@ export default function HomeScreen(props: Props) {
           {categories.length > 0 && (
             <>
               <Text style={styles.catTitle}>{tr("Categories", "الفئات", "زمرے")}</Text>
-              <View style={styles.catGrid}>
-                {categories.map(({ tab, cat: c }) => {
-                  const pic = categoryPictureFor(c);
-                  return (
-                    <Pressable
-                      key={c.id}
-                      onPressIn={() => warmBoardCategory(c)}
-                      onPress={() => {
-                        tapFeedback();
-                        if (onOpenCategory) onOpenCategory(c.id);
-                        else onTabChange("speak");
-                      }}
-                      style={({ pressed }) => [styles.catCard, { width: cardW }, pressed && { transform: [{ scale: 0.97 }] }]}
-                      accessibilityLabel={tab.name}
-                    >
-                      <View style={[styles.catPicBox, !pic.uri && { backgroundColor: (c.color || colors.forest) + "18" }]}>
-                        {pic.uri ? (
-                          <SmartImage source={{ uri: pic.uri }} style={styles.catPic} />
-                        ) : pic.text ? (
-                          <Text style={[styles.catPicText, { color: c.color || colors.forest }]}>{pic.text}</Text>
-                        ) : (
-                          <Text style={{ fontSize: 34 }}>{tab.icon || "📁"}</Text>
-                        )}
-                      </View>
-                      <Text
-                        style={[
-                          styles.catName,
-                          { color: settings.categoryNameColors?.[c.id] || c.color || colors.textDark },
-                          // a long single word ("Transportation") shrinks to fit its card instead of breaking
-                          { fontSize: homeNameSize(tab.name, cardW), lineHeight: Math.round(homeNameSize(tab.name, cardW) * 1.25) },
-                        ]}
-                      >
-                        {tab.name}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
+              <View style={{ gap: cardGap }}>
+                {categoryRows.map((row) => (
+                  <View key={row[0].cat.id} style={[styles.catRow, { gap: cardGap }]}>
+                    {row.map(({ tab, cat: c }) => {
+                        const pic = categoryPictureFor(c);
+                        const fontSize = homeNameSize(tab.name, cardW - 2 * (cardPadding + 1));
+                        return (
+                          <Pressable
+                            key={c.id}
+                            onPressIn={() => warmBoardCategory(c)}
+                            onPress={() => {
+                              tapFeedback();
+                              if (onOpenCategory) onOpenCategory(c.id);
+                              else onTabChange("speak");
+                            }}
+                            style={({ pressed }) => [styles.catSlot, styles.catCard, { padding: cardPadding }, pressed && { transform: [{ scale: 0.97 }] }]}
+                            accessibilityLabel={tab.name}
+                          >
+                            <View style={[styles.catPicBox, !pic.uri && { backgroundColor: (c.color || colors.forest) + "18" }]}>
+                              {pic.uri ? (
+                                <SmartImage source={{ uri: pic.uri }} style={styles.catPic} />
+                              ) : pic.text ? (
+                                <Text style={[styles.catPicText, { color: c.color || colors.forest, fontSize: pictureTextSize }]}>{pic.text}</Text>
+                              ) : (
+                                <Text style={{ fontSize: cardW < 80 ? pictureTextSize : 34 }}>{tab.icon || "📁"}</Text>
+                              )}
+                            </View>
+                            <Text
+                              style={[
+                                styles.catName,
+                                { color: settings.categoryNameColors?.[c.id] || c.color || colors.textDark },
+                                // a long single word ("Transportation") shrinks to fit its card instead of breaking
+                                { fontSize, lineHeight: Math.round(fontSize * 1.25) },
+                              ]}
+                            >
+                              {tab.name}
+                            </Text>
+                          </Pressable>
+                        );
+                    })}
+                    {Array.from({ length: columns - row.length }, (_, slot) => (
+                      <View key={slot} style={[styles.catSlot, styles.catPlaceholder, { padding: cardPadding }]} />
+                    ))}
+                  </View>
+                ))}
               </View>
             </>
           )}
@@ -364,15 +378,17 @@ const styles = StyleSheet.create({
     alignItems: "center", justifyContent: "center",
   },
   catTitle: { fontSize: 18, fontWeight: "800", color: colors.textDark, marginTop: 18, marginBottom: 10 },
-  catGrid: { flexDirection: "row", flexWrap: "wrap", gap: HOME_CARD_GAP },
+  catRow: { flexDirection: "row" },
+  catSlot: { flex: 1, minWidth: 0 },
+  catPlaceholder: { borderWidth: 1, borderColor: "transparent" },
   catCard: {
     backgroundColor: "#ffffff", borderRadius: 20,
-    borderWidth: 1, borderColor: "#efe9e1", padding: 10, alignItems: "center", gap: 8,
+    borderWidth: 1, borderColor: "#efe9e1", alignItems: "center", gap: 8,
     shadowOpacity: 0, elevation: 0,
   },
   catPicBox: { width: "100%", aspectRatio: 1.295, borderRadius: 16, alignItems: "center", justifyContent: "center" },
   catPic: { width: "100%", height: "100%", resizeMode: "contain" },
-  catPicText: { fontSize: 26, fontWeight: "800" },
+  catPicText: { fontWeight: "800" },
   catName: { fontSize: 16, lineHeight: 21, fontWeight: "800", textAlign: "center" },
   statCard: {
     flex: 1,

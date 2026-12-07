@@ -76,6 +76,9 @@ export async function hydrateStorage(): Promise<void> {
     ]);
     childrenCache = rawChildren ? JSON.parse(rawChildren) : [];
     settingsCache = rawSettings ? { ...DEFAULT_SETTINGS, ...JSON.parse(rawSettings) } : DEFAULT_SETTINGS;
+    if (settingsCache.tilesPerRow == null && settingsCache.homeTilesPerRow != null) {
+      settingsCache = { ...settingsCache, tilesPerRow: settingsCache.homeTilesPerRow };
+    }
     // the Sound switch was removed from Settings: sounds are always on (it could have been left off)
     // these switches were removed from Settings too: keep the app on its standard behaviour
     settingsCache = { ...settingsCache, soundEnabled: true, boardMode: "phrase", bilingualDisplay: false, hapticsEnabled: true, reduceMotion: false };

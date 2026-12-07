@@ -23,7 +23,6 @@ import {
   ensureBoardLanguage,
   recordWordUseByWordId,
   subscribeCategories,
-  isNaturalOrderCategory,
 } from "../modules/customCategories";
 import { playWord, playSentence, stopSentence, preloadTTS, type SpokenWord } from "../modules/audio";
 import { dictUrl } from "../modules/imageLibrary";
@@ -546,6 +545,36 @@ function fitLabelSize(text: string, tileW: number, base: number, maxLines = 2): 
   return Math.round(Math.max(10, Math.min(base, byWord, byLines)));
 }
 
+function SuggestionsPanel({
+  label,
+  hasSuggestions,
+  children,
+}: {
+  label: string;
+  hasSuggestions: boolean;
+  children: React.ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  if (!hasSuggestions && !expanded) return null;
+
+  return (
+    <View style={{ width: "100%" }}>
+      <Pressable
+        onPress={() => setExpanded((open) => !open)}
+        style={styles.suggestCollapsed}
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        accessibilityLabel={label}
+      >
+        <Ionicons name="sparkles" size={17} color={colors.forest} />
+        <Text style={styles.suggestHeaderText}>{label}</Text>
+        <Ionicons name={expanded ? "chevron-up" : "chevron-down"} size={18} color={colors.forest} />
+      </Pressable>
+      {expanded && children}
+    </View>
+  );
+}
+
 export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategories, labels, initialCategoryId }: Props) {
   const { settings, update } = useSettings();
   const lang = settings.language;
@@ -596,17 +625,6 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
   }, [initialCategoryId]);
   const [sentence, setSentence] = useState<Chip[]>([]);
   const [typed, setTyped] = useState(""); // word the child is typing in the sentence box
-  // Suggestions fold away when a category is opened so its words have room; any new word brings them back
-  const [showSuggest, setShowSuggest] = useState(true);
-  useEffect(() => setShowSuggest(false), [path]);
-  useEffect(() => {
-    const activeCat = path.length > 0 ? getCategory(path[path.length - 1]) : null;
-    if (activeCat && isNaturalOrderCategory(activeCat.name) && !typed.trim()) {
-      setShowSuggest(false);
-    } else {
-      setShowSuggest(true);
-    }
-  }, [sentence.length, typed, path]);
   const [tick, setTick] = useState(0); // re-read after edits elsewhere
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [voiceTarget, setVoiceTarget] = useState<string | null>(null);
@@ -1282,109 +1300,93 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
           showsVerticalScrollIndicator
           keyboardShouldPersistTaps="handled"
         >
-          {/* Suggestions sit at the top of the board and scroll together with it, so nothing gets squeezed */}
-        {(searchHits.length > 0 || phraseRows.length > 0 || suggestions.length > 0) && !showSuggest && (
-          <View style={{ width: "100%" }}>
-          <Pressable onPress={() => setShowSuggest(true)} style={styles.suggestCollapsed} accessibilityLabel="Show suggestions">
-            <Ionicons name="sparkles" size={17} color={colors.forest} />
-            <Text style={styles.suggestHeaderText}>{lang === "ar-SA" ? "اقتراحات" : lang === "ur-PK" ? "تجاویز" : "Suggestions"}</Text>
-            <Ionicons name="chevron-down" size={18} color={colors.forest} />
-          </Pressable>
-          </View>
-        )}
-        {(searchHits.length > 0 || phraseRows.length > 0 || suggestions.length > 0) && showSuggest && (
-        <View style={{ width: "100%" }}>
-        {/* the same bar folds them away again */}
-        <Pressable onPress={() => setShowSuggest(false)} style={styles.suggestCollapsed} accessibilityLabel="Hide suggestions">
-          <Ionicons name="sparkles" size={17} color={colors.forest} />
-          <Text style={styles.suggestHeaderText}>{lang === "ar-SA" ? "اقتراحات" : lang === "ur-PK" ? "تجاویز" : "Suggestions"}</Text>
-          <Ionicons name="chevron-up" size={18} color={colors.forest} />
-        </Pressable>
-        {/* Search results for the word being typed */}
-        {searchHits.length > 0 && (
-          <View style={styles.suggestWrap}>
-            <View style={styles.suggestHeader}>
-              <Ionicons name="search" size={17} color={colors.forest} />
-              <Text style={styles.suggestHeaderText}>{lang === "ar-SA" ? "كلمات" : lang === "ur-PK" ? "الفاظ" : "Words"}</Text>
-            </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.suggestScroll}>
-              {searchHits.map((w) => (
-                <Pressable
-                  key={w.id}
-                  onPress={() => pickSearchHit(w)}
-                  style={({ pressed }) => [styles.tile, styles.wordTile, styles.suggestTile, pressed && styles.tilePressed]}
-                  accessibilityLabel={wordLabel(w.label, lang)}
-                >
-                  <View style={styles.wordBody}>
-                    <CardPic label={w.label} imageUri={w.imageUri} emoji={w.emoji} size={86} />
-                  </View>
-                  <View style={styles.wordLabelBar}>
-                    <Text style={styles.wordLabelText} numberOfLines={1}>
-                      {wordLabel(w.label, lang)}
-                    </Text>
-                  </View>
-                </Pressable>
-              ))}
-            </ScrollView>
-          </View>
-        )}
-
-        {/* Google-style phrase suggestions: the sentence so far + what could come next, all as boxes */}
-        {phraseRows.length > 0 && (
-          <View style={styles.suggestWrap}>
-            {phraseRows.map((row) => (
-              <Pressable
-                key={row.map((w) => w.id).join("|")}
-                onPress={() => pickPhrase(row)}
-                style={({ pressed }) => [styles.phraseRow, pressed && styles.tilePressed]}
-              >
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.phraseRowInner}>
-                  {row.map((w) => (
-                    <View key={w.id} style={styles.phraseBox}>
-                      <CardPic label={w.label} imageUri={w.imageUri} emoji={w.emoji} size={52} />
-                      <Text style={styles.phraseBoxText} numberOfLines={1}>
-                        {wordLabel(w.label, lang)}
-                      </Text>
-                    </View>
+          <SuggestionsPanel
+            label={lang === "ar-SA" ? "اقتراحات" : lang === "ur-PK" ? "تجاویز" : "Suggestions"}
+            hasSuggestions={searchHits.length > 0 || phraseRows.length > 0 || suggestions.length > 0}
+          >
+            {/* Search results for the word being typed */}
+            {searchHits.length > 0 && (
+              <View style={styles.suggestWrap}>
+                <View style={styles.suggestHeader}>
+                  <Ionicons name="search" size={17} color={colors.forest} />
+                  <Text style={styles.suggestHeaderText}>{lang === "ar-SA" ? "كلمات" : lang === "ur-PK" ? "الفاظ" : "Words"}</Text>
+                </View>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.suggestScroll}>
+                  {searchHits.map((w) => (
+                    <Pressable
+                      key={w.id}
+                      onPress={() => pickSearchHit(w)}
+                      style={({ pressed }) => [styles.tile, styles.wordTile, styles.suggestTile, pressed && styles.tilePressed]}
+                      accessibilityLabel={wordLabel(w.label, lang)}
+                    >
+                      <View style={styles.wordBody}>
+                        <CardPic label={w.label} imageUri={w.imageUri} emoji={w.emoji} size={86} />
+                      </View>
+                      <View style={styles.wordLabelBar}>
+                        <Text style={styles.wordLabelText} numberOfLines={1}>
+                          {wordLabel(w.label, lang)}
+                        </Text>
+                      </View>
+                    </Pressable>
                   ))}
                 </ScrollView>
-                <Ionicons name="add-circle" size={34} color={colors.forest} />
-              </Pressable>
-            ))}
-          </View>
-        )}
+              </View>
+            )}
 
-        {/* Next-word suggestions, shown as board tiles */}
-        {suggestions.length > 0 && (
-          <View style={styles.suggestWrap}>
-            <View style={styles.suggestHeader}>
-              <Ionicons name="bulb" size={17} color={colors.forest} />
-              <Text style={styles.suggestHeaderText}>{lang === "ar-SA" ? "الكلمة التالية" : lang === "ur-PK" ? "اگلا لفظ" : "Next word"}</Text>
-            </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.suggestScroll}>
-              {suggestions.map((w) => (
-                <Pressable
-                  key={w.id}
-                  onPress={() => tapWord(w)}
-                  style={({ pressed }) => [styles.tile, styles.wordTile, styles.suggestTile, pressed && styles.tilePressed]}
-                  accessibilityLabel={wordLabel(w.label, lang)}
-                >
-                  <View style={styles.wordBody}>
-                    <CardPic label={w.label} imageUri={w.imageUri} emoji={w.emoji} size={86} />
-                  </View>
-                  <View style={styles.wordLabelBar}>
-                    <Text style={styles.wordLabelText} numberOfLines={1}>
-                      {wordLabel(w.label, lang)}
-                    </Text>
-                  </View>
-                </Pressable>
-              ))}
-            </ScrollView>
-          </View>
-        )}
+            {/* Google-style phrase suggestions: the sentence so far + what could come next, all as boxes */}
+            {phraseRows.length > 0 && (
+              <View style={styles.suggestWrap}>
+                {phraseRows.map((row) => (
+                  <Pressable
+                    key={row.map((w) => w.id).join("|")}
+                    onPress={() => pickPhrase(row)}
+                    style={({ pressed }) => [styles.phraseRow, pressed && styles.tilePressed]}
+                  >
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.phraseRowInner}>
+                      {row.map((w) => (
+                        <View key={w.id} style={styles.phraseBox}>
+                          <CardPic label={w.label} imageUri={w.imageUri} emoji={w.emoji} size={52} />
+                          <Text style={styles.phraseBoxText} numberOfLines={1}>
+                            {wordLabel(w.label, lang)}
+                          </Text>
+                        </View>
+                      ))}
+                    </ScrollView>
+                    <Ionicons name="add-circle" size={34} color={colors.forest} />
+                  </Pressable>
+                ))}
+              </View>
+            )}
 
-        </View>
-        )}
+            {/* Next-word suggestions, shown as board tiles */}
+            {suggestions.length > 0 && (
+              <View style={styles.suggestWrap}>
+                <View style={styles.suggestHeader}>
+                  <Ionicons name="bulb" size={17} color={colors.forest} />
+                  <Text style={styles.suggestHeaderText}>{lang === "ar-SA" ? "الكلمة التالية" : lang === "ur-PK" ? "اگلا لفظ" : "Next word"}</Text>
+                </View>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.suggestScroll}>
+                  {suggestions.map((w) => (
+                    <Pressable
+                      key={w.id}
+                      onPress={() => tapWord(w)}
+                      style={({ pressed }) => [styles.tile, styles.wordTile, styles.suggestTile, pressed && styles.tilePressed]}
+                      accessibilityLabel={wordLabel(w.label, lang)}
+                    >
+                      <View style={styles.wordBody}>
+                        <CardPic label={w.label} imageUri={w.imageUri} emoji={w.emoji} size={86} />
+                      </View>
+                      <View style={styles.wordLabelBar}>
+                        <Text style={styles.wordLabelText} numberOfLines={1}>
+                          {wordLabel(w.label, lang)}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              </View>
+            )}
+          </SuggestionsPanel>
           {!ready ? null : (
             <>
               {folders.map((f) => {
