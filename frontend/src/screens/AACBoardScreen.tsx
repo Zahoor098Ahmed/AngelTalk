@@ -447,9 +447,7 @@ function CardPic({
             width: Math.round(size * 0.94),
             height: Math.round(size * 0.94),
             borderRadius: Math.round(size * 0.16),
-            backgroundColor: langTheme.bg,
-            borderWidth: 2,
-            borderColor: langTheme.border,
+            backgroundColor: "#ffffff", // plain white: no coloured box or border, only the coloured letter
             alignItems: "center",
             justifyContent: "center",
             paddingVertical: 4,
@@ -467,20 +465,7 @@ function CardPic({
           >
             {badgeText}
           </Text>
-          {nativeWord ? (
-            <Text
-              style={{
-                fontSize: Math.max(nativeWord.length > 10 ? 9 : 11, Math.round(size * (nativeWord.length > 10 ? 0.1 : 0.14))),
-                fontWeight: "700",
-                color: langTheme.color,
-                marginTop: 2,
-                textAlign: "center",
-              }}
-              numberOfLines={2}
-            >
-              {nativeWord}
-            </Text>
-          ) : null}
+          {/* only the letter in the picture: its name and pronunciation are in the label under the tile */}
         </View>
       );
     }
@@ -534,6 +519,12 @@ function verbFormBadgeTitle(badge: string, lang: string): string {
   }
 }
 
+/** "٢ - اثنان (2 - Two)" -> ["٢ - اثنان", "(2 - Two)"]; null when there is no trailing bracket part */
+function splitBracketLabel(label: string): [string, string] | null {
+  const m = (label || "").trim().match(/^(.+?)\s*(\([^()]*\))\s*$/);
+  return m ? [m[1], m[2]] : null;
+}
+
 /** Font size that keeps the longest single word on one line inside a tile (never splits "Ankylosaurus"). */
 function fitLabelSize(text: string, tileW: number, base: number, maxLines = 2): number {
   const clean = (text || "").trim();
@@ -581,8 +572,12 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
   const boardMode = settings.boardMode || "phrase";
   const bilingual = settings.bilingualDisplay || false;
   const voiceType = settings.voiceType || "boy";
-  const { width } = useWindowDimensions();
+  const { width, height: winH } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  // Tablets only (both sides 600+; never a phone): a slim top bar and bottom bar so the words get the room
+  const tabletBoard = Math.min(width, winH) >= 600;
+  // small tablets lying sideways (e.g. 960 x 600): every pixel of height counts
+  const shortTablet = tabletBoard && winH < 700;
   // web: the browser window (or the emulated device in DevTools), never wider than the page itself
   const windowWidth = Platform.OS === "web" && typeof window !== "undefined" && window.outerWidth > 0
     ? Math.min(window.outerWidth, width)
@@ -612,6 +607,7 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
 
   // the board's real width (window minus side margins/scrollbar), measured on layout
   const [measuredGridW, setMeasuredGridW] = useState(0);
+  const [measuredGridH, setMeasuredGridH] = useState(0);
   const gridW = measuredGridW > 0 ? measuredGridW : width;
 
   const [ready, setReady] = useState(areCategoriesLoaded);
@@ -675,27 +671,58 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
   }, [currentId]);
   const current = currentId ? getCategory(currentId) : null;
   const folderName = (current?.seedName || current?.name)?.toLowerCase();
+  // right-to-left scripts only (Arabic, Urdu) start from the right; English (any case) reads left to right
   const rightAlignedAlphabet =
     folderName === "arabic alphabets" ||
-    folderName === "english alphabets lowercase" ||
     folderName === "urdu alphabets";
   const pictureOptions = useMemo(() => boardPictureOptions(current), [current, tick]);
   const cols = Math.max(1, Math.min(preferredCols, Math.floor((gridW - 16) / 98)));
   const tileW = (gridW - 16) / cols - 12; // grid side padding 8 + cell padding 6 on each side
   // pictures grow with the tile (1 tile per row = a big picture), only capped on very wide screens
-  const cardPicSize = Math.round(Math.min(340, Math.max(40, Math.min(tileW * 0.86, tileW / 0.95 - 38))));
+  // TABLETS: two whole rows of tiles always fit in the visible board (the grid's measured height, minus the
+  // Suggestions pill and paddings). A tile is then never taller than that; phones keep their natural size.
+  // tablets: tiles a little shorter than their width; phones: a touch taller than wide (as before)
+  const naturalTileH = tabletBoard ? tileW * 0.86 : tileW / 0.95;
+  const tabletRowH = tabletBoard && measuredGridH > 0 ? Math.max(120, Math.floor((measuredGridH - 70) / 2 - 12)) : 0;
+  // tablets: names like "٢ - اثنان (2 - Two)" show on two clean lines (main / bracket part) in one font for the folder
+  const tabletSplitNames = tabletRowH > 0 && (current?.words ?? []).some((w) => !!splitBracketLabel(wordLabel(w.label, lang)));
+  const wordLabelRoom = bilingual
+    ? 105
+    : tabletRowH
+      ? Math.round(Math.min(24, Math.max(14, tabletRowH * 0.14)) * (tabletSplitNames ? 2.35 : 1.3) + 16)
+      : 64;
+  const cardPicSize = Math.round(
+    Math.min(
+      340,
+      Math.max(40, Math.min(tileW * 0.86, naturalTileH - (tabletBoard ? wordLabelRoom : 38), tabletRowH ? tabletRowH - wordLabelRoom : Infinity)),
+    ),
+  );
   // folder name bar: always room for two lines, the same on every folder, so pictures line up
   const folderLabelFont = Math.min(22, Math.max(12, tileW * 0.075));
   const folderLabelLine = Math.round(folderLabelFont * 1.25);
   const folderLabelH = folderLabelLine * 2 + 10;
   // folder tile = the category picture across the whole tile (same 1.295 : 1 shape as the Home cards),
   // with the name bar under it; the folder / count pills sit on top of the picture
-  const folderPanelH = Math.round(Math.max(60, tileW / 1.295));
+  const folderPanelH = Math.round(Math.max(60, Math.min(tileW / 1.295, tabletRowH ? tabletRowH - folderLabelH : Infinity)));
   const folderTileH = folderPanelH + folderLabelH;
   const folderAvailH = folderPanelH - 38; // room for a letter / emoji below the top pills
   // picture leaves a clear gap above the name bar (top tab ~30, gap ~14)
   const folderPicSize = Math.round(Math.min(320, Math.max(36, Math.min(tileW * 0.72, folderAvailH))));
-  const labelBase = Math.min(24, Math.max(13, tileW * 0.11));
+  // short tablet rows: the name shrinks with the row, so the picture / letter keeps most of the tile
+  const labelBase = tabletRowH ? Math.min(Math.min(24, Math.max(13, tileW * 0.11)), Math.max(14, tabletRowH * 0.14)) : Math.min(24, Math.max(13, tileW * 0.11));
+  // tablets: the longest name in the folder decides one font for all its tiles, so the tiles look even
+  const tabletFolderFont = useMemo(() => {
+    if (!tabletRowH) return 0;
+    const parts = (current?.words ?? []).map((w) => {
+      const shown = wordLabel(w.label, lang);
+      return splitBracketLabel(shown)?.[0] ?? shown;
+    });
+    const longest = parts.reduce((a, b) => (b.length > a.length ? b : a), "");
+    // Arabic / Urdu letters are narrower than Latin ones: measure them as such, so the names are as big as fit
+    const perChar = /[؀-ۿ]/.test(longest) ? 0.5 : 0.6;
+    const fits = (tileW - 16) / (Math.max(1, longest.length) * perChar);
+    return Math.round(Math.max(12.5, Math.min(labelBase, fits)));
+  }, [tabletRowH, current, lang, tileW, labelBase, tick]);
   const folders: CustomCategory[] = useMemo(
     () => (currentId ? visibleChildCategories(currentId) : visibleTopLevelCategories()),
     [currentId, ready, tick],
@@ -1147,9 +1174,10 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
         </View>
 
         {/* Top Sentence Strip (Miniature Cards + Orange Trash Button + Green Speak Button) */}
-        <View style={[styles.msgBar, width < 560 && { minHeight: 96, paddingVertical: 6 }]}>
-          <View style={{ flex: 1 }}>
-            {sentence.length > 0 && (
+        <View style={[styles.msgBar, width < 560 && { minHeight: 96, paddingVertical: 6 }, tabletBoard && styles.msgBarTablet]}>
+          {/* tablet: sentence and search side by side in one slim row; phone: stacked as before */}
+          <View style={tabletBoard ? styles.msgInnerTablet : { flex: 1 }}>
+            {sentence.length > 0 && !tabletBoard && (
               <View style={styles.liveSentenceTextWrap}>
                 <Ionicons name="chatbubble-ellipses" size={13} color={colors.forest} />
                 <Text style={styles.liveSentenceText} numberOfLines={1}>
@@ -1160,21 +1188,22 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
+              style={tabletBoard ? { flex: 1.5 } : undefined}
               contentContainerStyle={styles.msgScroll}
               keyboardShouldPersistTaps="handled"
             >
               {sentence.length === 0 ? (
-                <View style={styles.placeholderWrap}>
+                <View style={[styles.placeholderWrap, tabletBoard && { paddingVertical: 8 }]}>
                   <Ionicons name="chatbubbles-outline" size={20} color={colors.textLight} />
                   <Text style={styles.msgPlaceholder}>{t("buildSentence", lang)}</Text>
                 </View>
               ) : (
                 sentence.map((c, idx) => (
-                  <View key={c.id} style={[styles.miniCard, width < 560 && { width: 78, height: 90 }]}>
+                  <View key={c.id} style={[styles.miniCard, width < 560 && { width: 78, height: 90 }, tabletBoard && (shortTablet ? { width: 60, height: 62, marginRight: 6 } : { width: 72, height: 78, marginRight: 8 })]}>
                     <View style={styles.miniCardMedia}>
-                      <CardPic label={c.label} imageUri={c.imageUri} emoji={c.emoji} size={width < 560 ? 54 : 76} />
+                      <CardPic label={c.label} imageUri={c.imageUri} emoji={c.emoji} size={width < 560 ? 54 : shortTablet ? 36 : tabletBoard ? 48 : 76} />
                     </View>
-                    <Text style={[styles.miniCardText, width < 560 && { fontSize: 11 }]} numberOfLines={1}>
+                    <Text style={[styles.miniCardText, (width < 560 || tabletBoard) && { fontSize: 11.5 }]} numberOfLines={1}>
                       {wordLabel(c.label, lang)}
                     </Text>
                     <Pressable
@@ -1190,7 +1219,7 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
               )}
             </ScrollView>
             {/* Type or search a word */}
-            <View style={[styles.typeRow, width < 560 && { paddingVertical: 4, minHeight: 40 }]}>
+            <View style={[styles.typeRow, width < 560 && { paddingVertical: 4, minHeight: 40 }, tabletBoard && styles.typeRowTablet]}>
               <Ionicons name="search" size={20} color={colors.textLight} />
               <TextInput
                 value={typed}
@@ -1251,8 +1280,8 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
           </View>
         </View>
 
-        {/* Tala Subcategory Breadcrumb Bar */}
-        {path.length > 1 && (
+        {/* Tala Subcategory Breadcrumb Bar (phones only: on tablets the header already names the folder and has Back) */}
+        {path.length > 1 && !tabletBoard && (
           <View style={styles.breadcrumbBar}>
             <Pressable
               onPress={handleBack}
@@ -1296,6 +1325,8 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
           onLayout={(e) => {
             const w = Math.round(e.nativeEvent.layout.width);
             if (w > 0 && w !== measuredGridW) setMeasuredGridW(w);
+            const h = Math.round(e.nativeEvent.layout.height);
+            if (h > 0 && h !== measuredGridH) setMeasuredGridH(h);
           }}
           showsVerticalScrollIndicator
           keyboardShouldPersistTaps="handled"
@@ -1427,7 +1458,6 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
                       <View style={styles.folderTopTab}>
                         <View style={[styles.folderTabPill, { backgroundColor: c }]}>
                           <Ionicons name="folder-open" size={13} color="#ffffff" />
-                          {width >= 560 && <Text style={styles.folderTabPillText}>{wordLabel("Folder", lang)}</Text>}
                         </View>
                         {childCount > 0 && (
                           <View style={[styles.folderCountPill, { borderColor: c + "40" }]}>
@@ -1507,7 +1537,11 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
                         styles.tile,
                         styles.wordTile,
                         // fixed width + no aspectRatio: minHeight must never widen the tile past its cell
-                        { width: "100%", aspectRatio: undefined, minHeight: Math.max(tileW / 0.95, cardPicSize + (bilingual ? 105 : 64)) },
+                        tabletRowH && tabletRowH < Math.max(naturalTileH, cardPicSize + wordLabelRoom)
+                          ? { width: "100%", aspectRatio: undefined, height: tabletRowH }
+                          : tabletBoard
+                            ? { width: "100%", aspectRatio: undefined, height: Math.max(naturalTileH, cardPicSize + wordLabelRoom) }
+                            : { width: "100%", aspectRatio: undefined, minHeight: Math.max(tileW / 0.95, cardPicSize + wordLabelRoom) },
                         pressed && styles.tilePressed,
                       ]}
                     >
@@ -1571,9 +1605,31 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
                             lang,
                           );
                           return (
-                            <Text style={[styles.wordLabelText, { fontSize: fitLabelSize(shownLabel, tileW, labelBase) }]}>
-                              {shownLabel}
-                            </Text>
+                            // tablets (fixed row height): the name stays on one line, smaller if needed, so the picture is never pushed out
+                            (() => {
+                              const split = tabletRowH ? splitBracketLabel(shownLabel) : null;
+                              if (split) {
+                                // tablets: "٢ - اثنان" on top, "(2 - Two)" smaller below, never mixed on one broken line
+                                return (
+                                  <View style={{ alignItems: "center" }}>
+                                    <Text style={[styles.wordLabelText, { fontSize: tabletFolderFont }]} numberOfLines={1}>
+                                      {split[0]}
+                                    </Text>
+                                    <Text style={[styles.wordLabelText, { fontSize: Math.round(tabletFolderFont * 0.8), color: "#475569", fontWeight: "700" }]} numberOfLines={1}>
+                                      {split[1]}
+                                    </Text>
+                                  </View>
+                                );
+                              }
+                              return (
+                                <Text
+                                  style={[styles.wordLabelText, { fontSize: tabletRowH ? tabletFolderFont : fitLabelSize(shownLabel, tileW, labelBase, 2) }]}
+                                  numberOfLines={tabletRowH ? 1 : undefined}
+                                >
+                                  {shownLabel}
+                                </Text>
+                              );
+                            })()
                           );
                         })()}
                         {bilingual && (() => {
@@ -1792,12 +1848,12 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
                 key={bt.name}
                 onPressIn={() => warmBoardCategory(stripCat)}
                 onPress={() => openBottomTab(bt.id)}
-                style={[styles.bottomTab, width < 560 && { width: 80 }, active && { backgroundColor: nameColor + "14" }]}
+                style={[styles.bottomTab, width < 560 && { width: 80 }, tabletBoard && styles.bottomTabTablet, active && { backgroundColor: nameColor + "14" }]}
                 disabled={!bt.id}
               >
                 {(() => {
                   const tabPic = stripCat ? categoryPictureFor(stripCat).uri : undefined;
-                  const iconSize = width < 560 ? 46 : 58;
+                  const iconSize = width < 560 ? 46 : tabletBoard ? 32 : 58; // tablets: a slim chip (icon beside the name) leaves room for the words
                   return (
                     <View
                       style={[
@@ -1818,16 +1874,18 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
                 <Text
                   style={[
                     styles.bottomTabLabel,
-                    (() => {
+                    tabletBoard
+                      ? { fontSize: 13.5, lineHeight: 17 }
+                      : (() => {
                       // whole name on up to two lines, never "Alphabets a..."
                       const tabW = width < 560 ? 80 : 100;
-                      const fs = fitLabelSize(wordLabel(bt.name, lang), tabW + 6, width < 560 ? 11.5 : 13, 2);
-                      return { fontSize: fs, lineHeight: Math.round(fs * 1.2), height: Math.round(fs * 1.2) * 2 };
+                      const fs = fitLabelSize(wordLabel(bt.name, lang), tabW + 6, width < 560 || tabletBoard ? 11.5 : 13, 2);
+                      return { fontSize: fs, lineHeight: Math.round(fs * 1.2), minHeight: Math.round(fs * 1.2) * 2 }; // grows with the app text size, never cuts the 2nd line
                     })(),
                     { color: nameColor, fontWeight: active ? "900" : "700" },
                     !bt.id && { color: colors.textLight },
                   ]}
-                  numberOfLines={2}
+                  numberOfLines={tabletBoard ? 1 : 2}
                 >
                   {wordLabel(bt.name, lang)}
                 </Text>
@@ -2027,6 +2085,10 @@ const styles = StyleSheet.create({
     borderColor: "#e2e8f0",
     backgroundColor: "#f8fafc",
   },
+  // tablet: one slim row = sentence (left, wider) + search (right) + buttons
+  msgBarTablet: { minHeight: 0, paddingVertical: 6, marginBottom: 4 },
+  msgInnerTablet: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10 },
+  typeRowTablet: { flex: 1, marginTop: 0, marginHorizontal: 0, minHeight: 50 },
   typeInput: {
     flex: 1,
     paddingVertical: 10,
@@ -2331,6 +2393,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
     position: "relative",
   },
+  // tablets: a slim chip, icon beside the name on one line
+  bottomTabTablet: { width: "auto", flexDirection: "row", gap: 8, paddingVertical: 5, paddingHorizontal: 10 },
   bottomTabActive: {
     backgroundColor: "#f1f5f9",
   },

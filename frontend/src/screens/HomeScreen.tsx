@@ -21,7 +21,7 @@ import Mascot from "../components/Mascot";
 
 // tablets (up to 1099 wide, e.g. iPad Pro 13", Surface Pro) use the full width like an iPad mini;
 // only a laptop / desktop window is limited so the cards do not get huge
-const HOME_BODY_MAX_WIDTH = 1100;
+const HOME_BODY_MAX_WIDTH = 1600; // tablets and normal laptops: the cards fill the whole width, no empty sides
 const HOME_PADDING = 18;
 const HOME_COMPACT_PADDING = 12;
 const HOME_TABLET_PADDING = 28;
