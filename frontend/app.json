@@ -23,7 +23,7 @@
     },
     "android": {
       "package": "com.timeglobaltech.angeltalk",
-      "versionCode": 6,
+      "versionCode": 7,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundImage": "./assets/adaptive-icon-background.png",
@@ -70,7 +70,8 @@
           "backgroundColor": "#FDF8E4"
         }
       ],
-      "expo-speech-recognition"
+      "expo-speech-recognition",
+      "./plugins/withHttpBackend"
     ],
     "extra": {
       "eas": {
