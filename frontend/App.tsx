@@ -35,6 +35,7 @@ import { startAutomaticBackups } from "./src/modules/automaticBackup";
 import { startCloudConnect } from "./src/modules/cloudConnect";
 import { ensureCategoriesLoaded } from "./src/modules/customCategories";
 import AuthScreen from "./src/screens/AuthScreen";
+import AccountScreen from "./src/screens/AccountScreen";
 import { isSignedIn } from "./src/modules/backendSync";
 
 // web: no browser focus outline (black box) around text boxes; every app box already shows its own border
@@ -64,6 +65,7 @@ type Screen =
   | "onboarding-quick"
   | "face-scan"
   | "parent-setup"
+  | "account"
   | "enroll-child"
   | "main"
   | "more"
@@ -131,6 +133,7 @@ function AppInner() {
   const [categoryInitialId, setCategoryInitialId] = useState<string | null>(null);
   // the category picked on the Home screen; the Talk board opens inside it
   const [talkCategoryId, setTalkCategoryId] = useState<string | null>(null);
+  const [accountReturnScreen, setAccountReturnScreen] = useState<Screen>("more");
   const [enrollReturnScreen, setEnrollReturnScreen] = useState<Screen>("face-scan");
   const lang = settings.language;
   const tabLabels: Record<TabScreen, string> = {
@@ -201,10 +204,20 @@ function AppInner() {
   } else if (screen === "parent-setup") {
     body = (
       <ParentSetupScreen
+        onOpenChild={(child) => {
+          setCurrentChild(child);
+          setCurrentTab("home");
+          go("main");
+        }}
         onNavigate={(s) => {
           if (s === "enroll-child") {
             setEnrollReturnScreen("parent-setup");
             go("enroll-child");
+            return;
+          }
+          if (s === "account") {
+            setAccountReturnScreen("parent-setup");
+            go("account");
             return;
           }
           go(
@@ -220,12 +233,20 @@ function AppInner() {
           );
         }}
         onBack={() => go(currentChild ? "main" : "face-scan")}
-        onSignedOut={() => {
-          setCurrentChild(null);
-          setSignedIn(false);
-          go("face-scan");
-        }}
       />
+    );
+  } else if (screen === "account") {
+    body = (
+      <PinGate title={lang === "ar-SA" ? "الحساب" : lang === "ur-PK" ? "اکاؤنٹ" : "Parent account"} onCancel={() => go(accountReturnScreen)}>
+        <AccountScreen
+          onBack={() => go(accountReturnScreen)}
+          onSignedOut={() => {
+            setCurrentChild(null);
+            setSignedIn(false);
+            go("face-scan");
+          }}
+        />
+      </PinGate>
     );
   } else if (screen === "enroll-child") {
     body = (
@@ -326,6 +347,7 @@ function AppInner() {
           if (targetScreen === "enroll-child") {
             setEnrollReturnScreen("more");
           }
+          if (targetScreen === "account") setAccountReturnScreen("more");
           // Switch Child / Face Login asks for the parent password first, like Settings
           if (targetScreen === "face-scan") return go("pin-face");
           go(targetScreen);
@@ -453,6 +475,13 @@ function MoreMenu({
     { key: "my-categories", label: t("myCategoriesWordsTitle", lang), icon: "folder-open", color: "#10b981", desc: t("myCategoriesWordsDesc", lang) },
     { key: "accessibility", label: t("settingsAccessibilityTitle", lang), icon: "settings", color: "#64748b", desc: t("settingsAccessibilityDesc", lang) },
     { key: "face-scan", label: t("switchChildFaceTitle", lang), icon: "scan-circle", color: colors.forest, desc: t("switchChildFaceDesc", lang) },
+    {
+      key: "account",
+      label: lang === "ar-SA" ? "الحساب وتسجيل الخروج" : lang === "ur-PK" ? "اکاؤنٹ اور سائن آؤٹ" : "Account & Sign out",
+      icon: "log-out-outline",
+      color: "#b45309",
+      desc: lang === "ar-SA" ? "تسجيل الخروج أو حذف الحساب" : lang === "ur-PK" ? "سائن آؤٹ کریں یا اکاؤنٹ حذف کریں" : "Sign out or delete your account",
+    },
   ];
 
   return (

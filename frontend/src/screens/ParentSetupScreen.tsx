@@ -1,10 +1,9 @@
 import React, { useMemo } from "react";
-import { View, Pressable, StyleSheet, ScrollView, Alert, Platform } from "react-native";
-import { backendDeleteAccount, backendLogout } from "../modules/backendSync";
+import { View, Pressable, StyleSheet, ScrollView } from "react-native";
 import Text from "../components/AppText";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import type { AppScreen } from "../types";
+import type { AppScreen, ChildProfile } from "../types";
 import { useSettings } from "../context/SettingsContext";
 import { useResponsive } from "../modules/responsive";
 import { loadChildren } from "../modules/storage";
@@ -17,28 +16,8 @@ import { colors } from "../theme";
 interface Props {
   onNavigate: (screen: AppScreen) => void;
   onBack: () => void;
-  /** after Sign out / Delete account: back to the sign-in screen */
-  onSignedOut: () => void;
-}
-
-/** a yes / cancel question that also works in the web browser (Alert buttons do not) */
-function confirmAction(title: string, message: string, okLabel: string, onOk: () => void | Promise<void>) {
-  if (Platform.OS === "web") {
-    if (typeof window !== "undefined" && window.confirm(`${title}\n\n${message}`)) void onOk();
-    return;
-  }
-  Alert.alert(title, message, [
-    { text: "Cancel", style: "cancel" },
-    { text: okLabel, style: "destructive", onPress: () => void onOk() },
-  ]);
-}
-
-function showMessage(message: string) {
-  if (Platform.OS === "web") {
-    if (typeof window !== "undefined") window.alert(message);
-    return;
-  }
-  Alert.alert("", message);
+  /** opens the app for this child without a face scan */
+  onOpenChild: (child: ChildProfile) => void;
 }
 
 interface PortalItem {
@@ -50,7 +29,7 @@ interface PortalItem {
   badge?: string;
 }
 
-export default function ParentSetupScreen({ onNavigate, onBack, onSignedOut }: Props) {
+export default function ParentSetupScreen({ onNavigate, onBack, onOpenChild }: Props) {
   const { isTablet } = useResponsive();
   const { settings } = useSettings();
   const lang = settings.language;
@@ -110,6 +89,13 @@ export default function ParentSetupScreen({ onNavigate, onBack, onSignedOut }: P
           title: t("settings", lang),
           subtitle: tt("psAccessibilitySub"),
           color: "#64748b",
+        },
+        {
+          screen: "account",
+          icon: "log-out-outline",
+          title: lang === "ar-SA" ? "الحساب وتسجيل الخروج" : lang === "ur-PK" ? "اکاؤنٹ اور سائن آؤٹ" : "Account & Sign out",
+          subtitle: lang === "ar-SA" ? "تسجيل الخروج أو حذف الحساب" : lang === "ur-PK" ? "سائن آؤٹ کریں یا اکاؤنٹ حذف کریں" : "Sign out or delete your account",
+          color: "#b45309",
         },
       ],
     },
@@ -173,6 +159,38 @@ export default function ParentSetupScreen({ onNavigate, onBack, onSignedOut }: P
             </View>
           </View>
 
+          {/* Open a child without the face scan: needed for children with no face saved on this phone
+              (added without the camera, or back on a new phone after sign-in) */}
+          {children.length > 0 && (
+            <View style={styles.sectionWrap}>
+              <Text style={styles.sectionHeading}>{lang === "ar-SA" ? "فتح ملف طفل" : lang === "ur-PK" ? "بچے کا پروفائل کھولیں" : "Open a child"}</Text>
+              <View style={[styles.itemsList, isTablet && styles.itemsListTablet]}>
+                {children.map((child) => (
+                  <Pressable
+                    key={child.id}
+                    onPress={() => {
+                      tapFeedback();
+                      onOpenChild(child);
+                    }}
+                    style={[styles.itemCard, isTablet && styles.itemCardTablet]}
+                    accessibilityRole="button"
+                  >
+                    <View style={[styles.itemIconCircle, { backgroundColor: colors.forest + "18" }]}>
+                      <Ionicons name="person" size={22} color={colors.forest} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.itemTitle}>{child.name}</Text>
+                      <Text style={styles.itemSub}>
+                        {t("ageLabel", lang)} {child.age}
+                      </Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          )}
+
           {/* Categorized Sections */}
           {sections.map((sec) => (
             <View key={sec.title} style={styles.sectionWrap}>
@@ -207,63 +225,6 @@ export default function ParentSetupScreen({ onNavigate, onBack, onSignedOut }: P
               </View>
             </View>
           ))}
-
-          {/* Parent account: sign out / delete (Google Play requires in-app account deletion) */}
-          <View style={styles.sectionWrap}>
-            <Text style={styles.sectionHeading}>{lang === "ar-SA" ? "الحساب" : "Account"}</Text>
-            <View style={[styles.itemsList, isTablet && styles.itemsListTablet]}>
-              <Pressable
-                onPress={() =>
-                  confirmAction(
-                    lang === "ar-SA" ? "تسجيل الخروج؟" : "Sign out?",
-                    lang === "ar-SA" ? "ستحتاج إلى تسجيل الدخول مرة أخرى لاستخدام التطبيق." : "You will need to sign in again to use the app.",
-                    lang === "ar-SA" ? "تسجيل الخروج" : "Sign out",
-                    async () => {
-                      await backendLogout();
-                      onSignedOut();
-                    },
-                  )
-                }
-                style={[styles.itemCard, isTablet && styles.itemCardTablet]}
-              >
-                <View style={[styles.itemIconCircle, { backgroundColor: "#64748b18" }]}>
-                  <Ionicons name="log-out-outline" size={22} color="#64748b" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.itemTitle}>{lang === "ar-SA" ? "تسجيل الخروج" : "Sign out"}</Text>
-                  <Text style={styles.itemSub}>{lang === "ar-SA" ? "الخروج من حساب ولي الأمر على هذا الجهاز" : "Sign out of the parent account on this device"}</Text>
-                </View>
-              </Pressable>
-              <Pressable
-                onPress={() =>
-                  confirmAction(
-                    lang === "ar-SA" ? "حذف الحساب نهائياً؟" : "Delete account permanently?",
-                    lang === "ar-SA"
-                      ? "سيتم حذف حسابك وبيانات أطفالك من الخادم. لا يمكن التراجع عن ذلك."
-                      : "Your account and your children's data will be deleted from our server. This cannot be undone.",
-                    lang === "ar-SA" ? "حذف" : "Delete",
-                    async () => {
-                      try {
-                        await backendDeleteAccount();
-                        onSignedOut();
-                      } catch (e) {
-                        showMessage(e instanceof Error ? e.message : "Could not delete the account.");
-                      }
-                    },
-                  )
-                }
-                style={[styles.itemCard, isTablet && styles.itemCardTablet]}
-              >
-                <View style={[styles.itemIconCircle, { backgroundColor: "#dc262618" }]}>
-                  <Ionicons name="trash-outline" size={22} color="#dc2626" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.itemTitle, { color: "#dc2626" }]}>{lang === "ar-SA" ? "حذف الحساب" : "Delete account"}</Text>
-                  <Text style={styles.itemSub}>{lang === "ar-SA" ? "حذف الحساب وبياناته نهائياً" : "Permanently delete the account and its data"}</Text>
-                </View>
-              </Pressable>
-            </View>
-          </View>
 
           {/* Return button */}
           <Pressable

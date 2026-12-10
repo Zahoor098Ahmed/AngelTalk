@@ -1,6 +1,7 @@
+import { requireOptionalNativeModule } from "expo";
 import { Platform } from "react-native";
 import { startRecording, stopRecordingTemp } from "./audio";
-import { transcribeAudio } from "./aiImage";
+import { isAiConfigured, transcribeAudio } from "./aiImage";
 
 /**
  * Universal voice input module:
@@ -374,6 +375,18 @@ export async function startListening(h: VoiceHandlers): Promise<boolean> {
   }
 
   // 3. Expo Go (no native module): record with expo-audio -> Whisper STT
+  if (!isAiConfigured()) {
+    // nothing could turn the recording into words: say so now instead of listening for nothing
+    activeHandlers = null;
+    listening = false;
+    setMic({ status: "idle", level: 0 });
+    h.onError?.(
+      sr
+        ? "Voice typing is not available on this phone. Tap the text box and use the microphone on your keyboard."
+        : "Voice typing works only in the installed Angel Talk app, not in Expo Go. For now, tap the text box and use the microphone on your keyboard.",
+    );
+    return false;
+  }
   try {
     const ok = await startRecording();
     if (ok) {
@@ -412,6 +425,8 @@ function nativeSR(): NativeSR | null {
   if (nativeSRCache !== undefined) return nativeSRCache;
   nativeSRCache = null;
   if (Platform.OS === "web") return null;
+  // Expo Go does not include this module: ask first, because loading it there prints a red error even when caught
+  if (!requireOptionalNativeModule("ExpoSpeechRecognition")) return null;
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const mod = require("expo-speech-recognition").ExpoSpeechRecognitionModule as NativeSR;

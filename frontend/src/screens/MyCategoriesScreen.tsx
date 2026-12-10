@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo, useRef } from "react";
-import { View, Pressable, StyleSheet, ScrollView, Modal, Image, Alert, useWindowDimensions } from "react-native";
+import { View, Pressable, StyleSheet, ScrollView, Modal, Image, Alert, ActivityIndicator, useWindowDimensions } from "react-native";
 import Text from "../components/AppText";
 import TextInput from "../components/AppTextInput";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -25,7 +25,7 @@ import {
   setCategoryHidden,
   setWordHidden,
   cleanAndDeduplicateCategories,
-  retranslateSeedBoard,
+  ensureBoardLanguage,
   setCategoryWordOrder,
   setSeedLanguage, verbFolderLetter, isNaturalOrderCategory } from "../modules/customCategories";
 import { getPictogramUrl } from "../modules/aacPictograms";
@@ -203,12 +203,22 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
   };
 
   useEffect(() => {
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     ensureCategoriesLoaded().then(() => {
-      setSeedLanguage(lang);
-      retranslateSeedBoard(lang);
-      refresh();
-      setReady(true);
+      if (!alive) return;
+      // the loading screen paints first; preparing a big board can take a moment
+      timer = setTimeout(() => {
+        setSeedLanguage(lang);
+        ensureBoardLanguage(lang); // only when the language really changed: translating the whole board is slow
+        refresh();
+        setReady(true);
+      }, 0);
     });
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
   }, [lang]);
 
   // Jump to initial category if opened directly from AAC Board "Edit"
@@ -775,7 +785,10 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
       accumulate: true,
       onPartial: (text) => handleShelfVoiceInput(text),
       onFinal: (text) => handleShelfVoiceInput(text),
-      onError: () => setShelfVoiceActive(false),
+      onError: (message) => {
+        setShelfVoiceActive(false);
+        Alert.alert("Voice input", message);
+      },
       onEnd: () => setShelfVoiceActive(false),
     });
   }
@@ -810,7 +823,10 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
       accumulate: true,
       onPartial: (text) => handleSubCatVoiceInput(text),
       onFinal: (text) => handleSubCatVoiceInput(text),
-      onError: () => setSubCatVoiceActive(false),
+      onError: (message) => {
+        setSubCatVoiceActive(false);
+        Alert.alert("Voice input", message);
+      },
       onEnd: () => setSubCatVoiceActive(false),
     });
   }
@@ -839,7 +855,10 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
       accumulate: true,
       onPartial: (text) => handleWordVoiceInput(text),
       onFinal: (text) => handleWordVoiceInput(text),
-      onError: () => setWordVoiceActive(false),
+      onError: (message) => {
+        setWordVoiceActive(false);
+        Alert.alert("Voice input", message);
+      },
       onEnd: () => setWordVoiceActive(false),
     });
   }
@@ -1839,7 +1858,12 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
         </View>
 
         {/* Responsive Layout: Desktop/Tablet side-by-side vs Mobile stacked */}
-        {isWide ? (
+        {!ready ? (
+          // never a made-up shelf while the real ones load
+          <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+            <ActivityIndicator size="large" color="#235E50" />
+          </View>
+        ) : isWide ? (
           /* WIDE DESKTOP/TABLET LAYOUT */
           <View style={[styles.mainLayoutWide, isRtl && { flexDirection: "row-reverse" }]}>
             {/* Left Column: Shelves */}
@@ -2054,7 +2078,7 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
                       <Pressable onPress={() => setSelectedSubCatId(null)}>
                         <Text style={[styles.selectedShelfTitle, selectedSubCatId ? { color: "#235E50" } : null]}>
-                          {currentShelf ? (wordLabel(currentShelf.name, lang) || currentShelf.name) : wordLabel("Core", lang)}
+                          {currentShelf ? (wordLabel(currentShelf.name, lang) || currentShelf.name) : t("shelvesHeader", lang)}
                         </Text>
                       </Pressable>
                       {selectedSubCatId && (
@@ -2382,8 +2406,8 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                 <View>
                   <Text style={[styles.selectedShelfTitle, isRtl && { textAlign: "right" }]}>
                     {selectedSubCatId
-                      ? `${currentShelf ? (wordLabel(currentShelf.name, lang) || currentShelf.name) : wordLabel("Core", lang)} › ${(activeCategory ? wordLabel(activeCategory.name, lang) : "") || activeCategory?.name || ""}`
-                      : (currentShelf ? wordLabel(currentShelf.name, lang) : wordLabel("Core", lang))}
+                      ? `${currentShelf ? (wordLabel(currentShelf.name, lang) || currentShelf.name) : t("shelvesHeader", lang)} › ${(activeCategory ? wordLabel(activeCategory.name, lang) : "") || activeCategory?.name || ""}`
+                      : (currentShelf ? wordLabel(currentShelf.name, lang) : t("shelvesHeader", lang))}
                   </Text>
                   <Text style={[styles.selectedShelfMeta, isRtl && { textAlign: "right" }]}>
                     {selectedSubCatId
@@ -2441,7 +2465,7 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                         !selectedSubCatId && styles.subCatTabPillTextActive,
                       ]}
                     >
-                      {currentShelf ? (wordLabel(currentShelf.name, lang) || currentShelf.name) : wordLabel("Core", lang)} (All)
+                      {currentShelf ? (wordLabel(currentShelf.name, lang) || currentShelf.name) : t("shelvesHeader", lang)} (All)
                     </Text>
                     <View
                       style={[
@@ -3541,7 +3565,7 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
-                Add to {currentShelf ? currentShelf.name : "Core"}
+                Add to {currentShelf ? currentShelf.name : t("shelvesHeader", lang)}
               </Text>
               <Pressable
                 onPress={() => {

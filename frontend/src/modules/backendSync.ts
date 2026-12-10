@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { NativeModules, Platform } from "react-native";
 import { cloudProfile } from "./cloudProfiles";
+import { PARENT_KEY } from "./storage";
 import type { ChildProfile } from "../types";
 
 const sourceCode = __DEV__ && Platform.OS !== "web" ? NativeModules.SourceCode : undefined;
@@ -17,7 +18,6 @@ const ACCESS_TOKEN_KEY = "angeltalk_access_token";
 const REFRESH_TOKEN_KEY = "angeltalk_refresh_token";
 const PIN_TOKEN_KEY = "angeltalk_pin_token";
 /** set only by the parent sign-up / sign-in screen */
-const PARENT_KEY = "angeltalk_parent_account_email";
 
 export interface SyncStatus {
   isSyncing: boolean;
@@ -290,6 +290,20 @@ export async function backendLogin(email: string, pass: string) {
     platform: Platform.OS === "ios" || Platform.OS === "android" ? Platform.OS : "web",
   });
   return saveAuthSession(res, json, "Sign in failed");
+}
+
+/** Emails a 6-digit code to the parent (the server answers the same when the email has no account). */
+export async function backendForgotPassword(email: string, language: string): Promise<string | undefined> {
+  const { res, json } = await postJson("/api/v1/auth/forgot-password", { email, language });
+  if (!res.ok) throw new Error(serverMessage(json, "Could not send the code. Please try again."));
+  // only a development server without an email account answers with the code itself
+  return json?.data?.developmentCode;
+}
+
+/** Sets a new password with the emailed code. */
+export async function backendResetPassword(email: string, code: string, newPassword: string): Promise<void> {
+  const { res, json } = await postJson("/api/v1/auth/reset-password", { email, code, newPassword });
+  if (!res.ok) throw new Error(serverMessage(json, "Could not change the password. Please try again."));
 }
 
 /** Kept for older callers; private boards are never uploaded or pulled. */

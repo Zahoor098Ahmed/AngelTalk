@@ -2,6 +2,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { ChildProfile, AppSettings, ContentTag, TherapyGoal, DoctorContact, ClinicalNote, CareLogEntry, CaregiverPasscard } from "../types";
 
 const CHILDREN_KEY = "kiddocare_children";
+/** Email of the parent signed in on this phone (written by backendSync). */
+export const PARENT_KEY = "angeltalk_parent_account_email";
 const SETTINGS_KEY = "kiddocare_settings";
 const USAGE_KEY = "kiddocare_usage";
 
@@ -62,19 +64,26 @@ const DEFAULT_USAGE: UsageData = {
   correctionsUsed: 0,
 };
 
+/** Children of the signed-in parent account: the only ones the app shows. */
 let childrenCache: ChildProfile[] = [];
+/** Children of other parent accounts used on this phone: kept safe, never shown. */
+let otherAccountsChildren: ChildProfile[] = [];
+let activeAccount: string | null = null;
 let settingsCache: AppSettings = DEFAULT_SETTINGS;
 let usageCache: Record<string, UsageData> = {};
 let hydrated = false;
 
 export async function hydrateStorage(): Promise<void> {
   try {
-    const [rawChildren, rawSettings, rawUsage] = await Promise.all([
+    const [rawChildren, rawSettings, rawUsage, parentEmail] = await Promise.all([
       AsyncStorage.getItem(CHILDREN_KEY),
       AsyncStorage.getItem(SETTINGS_KEY),
       AsyncStorage.getItem(USAGE_KEY),
+      AsyncStorage.getItem(PARENT_KEY),
     ]);
-    childrenCache = rawChildren ? JSON.parse(rawChildren) : [];
+    activeAccount = parentEmail;
+    // children saved before accounts existed have no email: they go to the signed-in parent
+    let needsSave = splitByAccount(rawChildren ? JSON.parse(rawChildren) : []);
     settingsCache = rawSettings ? { ...DEFAULT_SETTINGS, ...JSON.parse(rawSettings) } : DEFAULT_SETTINGS;
     if (settingsCache.tilesPerRow == null && settingsCache.homeTilesPerRow != null) {
       settingsCache = { ...settingsCache, tilesPerRow: settingsCache.homeTilesPerRow };
@@ -85,7 +94,6 @@ export async function hydrateStorage(): Promise<void> {
     usageCache = rawUsage ? migrateUsage(JSON.parse(rawUsage)) : {};
 
     // Auto-heal baseline stars if a child has already played games before
-    let needsSave = false;
     childrenCache = childrenCache.map((c) => {
       const u = usageCache[c.id];
       if ((!c.stars || c.stars === 0) && u && ((u.consecutiveDays ?? 0) > 0 || (u.gameStreak ?? 0) > 0 || u.lastPlayedDate)) {
@@ -99,10 +107,58 @@ export async function hydrateStorage(): Promise<void> {
     }
   } catch {
     childrenCache = [];
+    otherAccountsChildren = [];
     settingsCache = DEFAULT_SETTINGS;
     usageCache = {};
   }
   hydrated = true;
+}
+
+/** Fills the two lists from all saved children; true when a child without an email was given to the signed-in parent. */
+function splitByAccount(all: ChildProfile[]): boolean {
+  const email = activeAccount;
+  let claimed = false;
+  const mine: ChildProfile[] = [];
+  const others: ChildProfile[] = [];
+  for (const c of all) {
+    if (email && !c.accountEmail) {
+      claimed = true;
+      mine.push({ ...c, accountEmail: email });
+    } else if (email && c.accountEmail === email) mine.push(c);
+    else others.push(c);
+  }
+  childrenCache = mine;
+  otherAccountsChildren = others;
+  return claimed;
+}
+
+/** The parent whose children are shown right now (null = signed out). */
+export function getActiveAccount(): string | null {
+  return activeAccount;
+}
+
+/** Call on sign-in (email) and sign-out (null): shows only that parent's children. Nothing is deleted. */
+export function setActiveAccount(email: string | null): void {
+  const all = [...otherAccountsChildren, ...childrenCache];
+  activeAccount = email;
+  if (splitByAccount(all)) saveChildren(childrenCache);
+}
+
+/** After an account is deleted: removes its children, face data and progress from this phone, then signs out. */
+export function forgetActiveAccountChildren(): void {
+  for (const c of childrenCache) delete usageCache[c.id];
+  saveUsage();
+  saveChildren([]);
+  setActiveAccount(null);
+}
+
+/** The server says these children belong to the signed-in parent: take over copies kept under another email. */
+export function adoptChildren(ids: string[]): void {
+  const wanted = new Set(ids);
+  const found = otherAccountsChildren.filter((c) => wanted.has(c.id));
+  if (!found.length || !activeAccount) return;
+  otherAccountsChildren = otherAccountsChildren.filter((c) => !wanted.has(c.id));
+  saveChildren([...childrenCache, ...found.map((c) => ({ ...c, accountEmail: activeAccount ?? undefined }))]);
 }
 
 function migrateUsage(input: Record<string, UsageData>): Record<string, UsageData> {
@@ -168,8 +224,9 @@ function sanitizeChildrenForStorage(children: ChildProfile[]): ChildProfile[] {
 }
 
 export function saveChildren(children: ChildProfile[]): void {
-  childrenCache = children;
-  const sanitized = sanitizeChildrenForStorage(children);
+  const email = activeAccount;
+  childrenCache = email ? children.map((c) => (c.accountEmail === email ? c : { ...c, accountEmail: email })) : children;
+  const sanitized = sanitizeChildrenForStorage([...otherAccountsChildren, ...childrenCache]);
   const payload = JSON.stringify(sanitized);
   AsyncStorage.setItem(CHILDREN_KEY, payload).catch((err) => {
     console.warn("[storage] Warning: saving children failed, trying stripped fallback:", err);

@@ -41,6 +41,15 @@ const envSchema = z.object({
   GOOGLE_TTS_API_KEY: z.string().optional(),
   GOOGLE_TTS_REGION: z.string().default("me-central1"),
   OPENAI_API_KEY: z.string().optional(),
+  // TESTING PHASE ONLY: "true" lets a parent set a new password with the email alone, also on the live server.
+  // Anyone who knows a parent's email can then take over the account. Set to false before real families use the app.
+  PASSWORD_RESET_WITHOUT_CODE: featureFlag,
+  // Email account used for password-reset codes
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.coerce.number().int().default(465),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  MAIL_FROM: z.string().optional(),
   SMS_PROVIDER: z.enum(["mock", "unifonic", "twilio"]).default("mock"),
   SMS_API_KEY: z.string().optional(),
   SMS_SENDER_ID: z.string().default("AngelTalk"),

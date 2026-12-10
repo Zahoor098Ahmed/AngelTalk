@@ -13,6 +13,8 @@ import {
   changePasswordSchema,
   mfaVerifySchema,
   childLimitSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
 } from "./auth.schema";
 
 export const authRouter = Router();
@@ -29,6 +31,20 @@ authRouter.post(
   authRateLimiter,
   validate({ body: loginSchema }),
   AuthController.login
+);
+
+authRouter.post(
+  "/auth/forgot-password",
+  authRateLimiter,
+  validate({ body: forgotPasswordSchema }),
+  AuthController.forgotPassword
+);
+
+authRouter.post(
+  "/auth/reset-password",
+  authRateLimiter,
+  validate({ body: resetPasswordSchema }),
+  AuthController.resetPassword
 );
 
 authRouter.post(

@@ -11,7 +11,9 @@ import Text from "../components/AppText";
 import TextInput from "../components/AppTextInput";
 import LangBadge from "../components/LangBadge";
 import { useSettings } from "../context/SettingsContext";
-import { backendLogin, backendRegister, markParentSignedIn } from "../modules/backendSync";
+import { backendForgotPassword, backendLogin, backendRegister, backendResetPassword, markParentSignedIn } from "../modules/backendSync";
+import { restoreChildrenAfterSignIn } from "../modules/cloudConnect";
+import { setActiveAccount } from "../modules/storage";
 import { COUNTRIES, COUNTRY_AR } from "../modules/countries";
 import { colors, radius } from "../theme";
 
@@ -20,7 +22,8 @@ interface Props {
   onSignedIn: () => void;
 }
 
-type Mode = "signup" | "signin";
+/** forgot = ask for the emailed code; reset = enter the code and a new password */
+type Mode = "signup" | "signin" | "forgot" | "reset";
 
 /** Terms & Privacy Policy page. Put the published URL here; while empty the words are shown without a link. */
 const LEGAL_URL = "";
@@ -42,6 +45,12 @@ export default function AuthScreen({ onSignedIn }: Props) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [code, setCode] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  /** development server: the code came back by itself, so the code box is not shown */
+  const [codeHidden, setCodeHidden] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [resendIn, setResendIn] = useState(0);
   const [country, setCountry] = useState("");
   const [countryOpen, setCountryOpen] = useState(false);
   const [countryQuery, setCountryQuery] = useState("");
@@ -66,6 +75,29 @@ export default function AuthScreen({ onSignedIn }: Props) {
     { ok: /[0-9]/.test(password), label: tr("1 number", "رقم واحد") },
   ];
 
+  // the server sends at most one code a minute
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const timer = setTimeout(() => setResendIn((n) => n - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendIn]);
+
+  async function sendCode(cleanEmail: string) {
+    const developmentCode = await backendForgotPassword(cleanEmail, lang);
+    setCode(developmentCode ?? "");
+    setCodeHidden(!!developmentCode);
+    setPassword("");
+    setConfirmPassword("");
+    setMode("reset");
+    setResendIn(60);
+    setNotice(
+      tr(
+        `If ${cleanEmail} has an account, a 6-digit code is on its way. Check your spam folder too.`,
+        `إذا كان ${cleanEmail} مسجلاً لدينا، فسيصلك رمز من ٦ أرقام. تحقق أيضاً من البريد غير المرغوب فيه.`,
+      ),
+    );
+  }
+
   async function submit() {
     setError(null);
     const cleanEmail = email.trim().toLowerCase();
@@ -82,9 +114,18 @@ export default function AuthScreen({ onSignedIn }: Props) {
       if (!terms) return setError(tr("Please accept the Terms and Privacy Policy.", "يرجى الموافقة على الشروط وسياسة الخصوصية."));
     }
     if (mode === "signin" && !password) return setError(tr("Please enter your password.", "يرجى إدخال كلمة المرور."));
+    if (mode === "reset") {
+      if (code.length !== 6) return setError(tr("Enter the 6-digit code from the email.", "أدخل الرمز المكوّن من ٦ أرقام من البريد."));
+      if (rules.some((r) => !r.ok)) return setError(tr("Your password does not meet all the rules.", "كلمة المرور لا تستوفي جميع الشروط."));
+      if (password !== confirmPassword) return setError(tr("The two passwords are not the same.", "كلمتا المرور غير متطابقتين."));
+    }
 
     setBusy(true);
     try {
+      if (mode === "forgot") {
+        await sendCode(cleanEmail);
+        return;
+      }
       if (mode === "signup") {
         await backendRegister({
           email: cleanEmail,
@@ -97,9 +138,19 @@ export default function AuthScreen({ onSignedIn }: Props) {
           termsAccepted: true,
         });
       } else {
+        if (mode === "reset") {
+          await backendResetPassword(cleanEmail, code, password);
+          // the code is used up: if signing in fails now, the parent retries from the sign-in form
+          setMode("signin");
+        }
         await backendLogin(cleanEmail, password);
       }
       await markParentSignedIn(cleanEmail);
+      setActiveAccount(cleanEmail); // only this parent's children are shown from here on
+      // bring the account's children to this phone; offline or on an error the next sync tries again
+      if (mode !== "signup") {
+        await Promise.race([restoreChildrenAfterSignIn().catch(() => undefined), new Promise((r) => setTimeout(r, 8000))]);
+      }
       onSignedIn();
     } catch (e) {
       setError(e instanceof Error ? e.message : tr("Something went wrong. Please try again.", "حدث خطأ. حاول مرة أخرى."));
@@ -117,13 +168,38 @@ export default function AuthScreen({ onSignedIn }: Props) {
   const logoScale = (logoDisc - 2) / 927; // 927 px = the green circle's width in the 1024 px logo image
 
   // hero title: always one line; long titles get a slightly smaller font on narrow phones
-  const heroTitle = mode === "signup" ? tr("Create a Parent Account", "إنشاء حساب ولي الأمر") : tr("Welcome Back", "مرحباً بعودتك");
+  const heroTitle =
+    mode === "signup"
+      ? tr("Create a Parent Account", "إنشاء حساب ولي الأمر")
+      : mode === "signin"
+        ? tr("Welcome Back", "مرحباً بعودتك")
+        : mode === "forgot"
+          ? tr("Forgot Password", "نسيت كلمة المرور")
+          : tr("Set a New Password", "كلمة مرور جديدة");
   const titleSize = Math.round(Math.max(18, Math.min(25 * scale, (Math.min(screenW, 480 * scale) - 48) / (heroTitle.length * 0.6))));
 
   function switchMode(next: Mode) {
     setMode(next);
     setStep(1);
     setError(null);
+    setNotice(null);
+    // never carry a typed password from one form to another
+    setPassword("");
+    setConfirmPassword("");
+    setShowPassword(false);
+  }
+
+  async function resendCode() {
+    if (busy || resendIn > 0) return;
+    setError(null);
+    setBusy(true);
+    try {
+      await sendCode(email.trim().toLowerCase());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : tr("Something went wrong. Please try again.", "حدث خطأ. حاول مرة أخرى."));
+    } finally {
+      setBusy(false);
+    }
   }
 
   // ---- keyboard: the box being typed in always stays visible above the keyboard (like other apps) ----
@@ -230,8 +306,14 @@ export default function AuthScreen({ onSignedIn }: Props) {
               </Text>
               <Text style={styles.subtitle} numberOfLines={2}>
                 {mode === "signup"
-                  ? tr("Keep your child's board safe and restore it on any device.", "احفظ لوحة طفلك واستعدها على أي جهاز.")
-                  : tr("Sign in to continue to your child's board.", "سجّل الدخول للمتابعة إلى لوحة طفلك.")}
+                  ? tr("One account for your family. Sign in on any device.", "حساب واحد لعائلتك، سجّل الدخول من أي جهاز.")
+                  : mode === "signin"
+                    ? tr("Sign in to continue to your child's board.", "سجّل الدخول للمتابعة إلى لوحة طفلك.")
+                    : mode === "forgot"
+                      ? tr("We will email you a 6-digit code.", "سنرسل إليك رمزاً من ٦ أرقام عبر البريد.")
+                      : codeHidden
+                        ? tr("Choose a new password for your account.", "اختر كلمة مرور جديدة لحسابك.")
+                        : tr("Enter the code and choose a new password.", "أدخل الرمز واختر كلمة مرور جديدة.")}
               </Text>
             </View>
             {/* soft wave into the page */}
@@ -241,7 +323,13 @@ export default function AuthScreen({ onSignedIn }: Props) {
           </View>
 
           <View style={styles.card}>
-            {/* Sign up / Sign in switch */}
+            {mode === "forgot" || mode === "reset" ? (
+              <Pressable onPress={() => switchMode("signin")} style={styles.backStep} hitSlop={8} accessibilityRole="button">
+                <Ionicons name={ar ? "arrow-forward" : "arrow-back"} size={16} color={colors.forest} />
+                <Text style={styles.backStepText}>{tr("Back to sign in", "العودة إلى تسجيل الدخول")}</Text>
+              </Pressable>
+            ) : (
+              /* Sign up / Sign in switch */
             <View style={styles.switchRow}>
               {(["signup", "signin"] as Mode[]).map((m) => (
                 <Pressable
@@ -257,6 +345,7 @@ export default function AuthScreen({ onSignedIn }: Props) {
                 </Pressable>
               ))}
             </View>
+            )}
 
             {/* sign-up progress: 1 Your account -> 2 Your family */}
             {mode === "signup" && (
@@ -301,6 +390,28 @@ export default function AuthScreen({ onSignedIn }: Props) {
 
             {(mode === "signin" || step === 1) && (
             <>
+            {mode === "reset" ? (
+            codeHidden ? null : <>
+            {notice && (
+              <View style={styles.noticeBox}>
+                <Ionicons name="mail-unread-outline" size={18} color={colors.forest} />
+                <Text style={styles.noticeText}>{notice}</Text>
+              </View>
+            )}
+            <IconField
+              st={styles}
+              label={tr("6-digit code", "الرمز (٦ أرقام)")}
+              icon="keypad-outline"
+              value={code}
+              // Arabic keyboards type ٠-٩: the server expects 0-9
+              onChangeText={(v) => setCode(v.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0)).replace(/\D/g, "").slice(0, 6))}
+              placeholder="000000"
+              keyboardType="number-pad"
+              textContentType="oneTimeCode"
+              autoComplete="one-time-code"
+            />
+            </>
+            ) : (
             <IconField
                 st={styles}
               label={tr("Email", "البريد الإلكتروني")}
@@ -314,19 +425,21 @@ export default function AuthScreen({ onSignedIn }: Props) {
               textContentType="emailAddress"
               autoComplete="email"
             />
+            )}
 
+            {mode !== "forgot" && (
             <View style={styles.field}>
               <IconField
                 st={styles}
-                label={tr("Password", "كلمة المرور")}
+                label={mode === "reset" ? tr("New password", "كلمة المرور الجديدة") : tr("Password", "كلمة المرور")}
                 icon="lock-closed-outline"
                 value={password}
                 onChangeText={setPassword}
-                placeholder={mode === "signup" ? tr("Create a password", "أنشئ كلمة مرور") : tr("Your password", "كلمة المرور")}
+                placeholder={mode !== "signin" ? tr("Create a password", "أنشئ كلمة مرور") : tr("Your password", "كلمة المرور")}
                 secureTextEntry={!showPassword}
                 autoCapitalize="none"
                 autoCorrect={false}
-                textContentType={mode === "signup" ? "newPassword" : "password"}
+                textContentType={mode !== "signin" ? "newPassword" : "password"}
                 onSubmitEditing={mode === "signin" ? submit : undefined}
                 right={
                   <Pressable onPress={() => setShowPassword((v) => !v)} hitSlop={10} style={styles.eye} accessibilityLabel={tr("Show password", "إظهار كلمة المرور")}>
@@ -334,7 +447,12 @@ export default function AuthScreen({ onSignedIn }: Props) {
                   </Pressable>
                 }
               />
-              {mode === "signup" && (
+              {mode === "signin" && (
+                <Pressable onPress={() => switchMode("forgot")} style={styles.forgotLink} hitSlop={8} accessibilityRole="button">
+                  <Text style={styles.backStepText}>{tr("Forgot password?", "نسيت كلمة المرور؟")}</Text>
+                </Pressable>
+              )}
+              {mode !== "signin" && (
                 <View style={styles.rules}>
                   {rules.map((r) => (
                     <View key={r.label} style={styles.rule}>
@@ -345,6 +463,22 @@ export default function AuthScreen({ onSignedIn }: Props) {
                 </View>
               )}
             </View>
+            )}
+            {mode === "reset" && (
+              <IconField
+                st={styles}
+                label={tr("Confirm new password", "تأكيد كلمة المرور الجديدة")}
+                icon={confirmPassword && confirmPassword === password ? "checkmark-circle-outline" : "lock-closed-outline"}
+                value={confirmPassword}
+                onChangeText={setConfirmPassword}
+                placeholder={tr("Type it again", "اكتبها مرة أخرى")}
+                secureTextEntry={!showPassword}
+                autoCapitalize="none"
+                autoCorrect={false}
+                textContentType="newPassword"
+                onSubmitEditing={submit}
+              />
+            )}
             </>
             )}
 
@@ -440,19 +574,36 @@ export default function AuthScreen({ onSignedIn }: Props) {
               ) : (
                 <>
                   <Text style={styles.primaryText}>
-                    {mode === "signin" ? tr("Sign In", "تسجيل الدخول") : step === 1 ? tr("Continue", "متابعة") : tr("Create Account", "إنشاء الحساب")}
+                    {mode === "signin"
+                      ? tr("Sign In", "تسجيل الدخول")
+                      : mode === "forgot"
+                        ? tr("Continue", "متابعة")
+                        : mode === "reset"
+                          ? tr("Save Password", "حفظ كلمة المرور")
+                          : step === 1 ? tr("Continue", "متابعة") : tr("Create Account", "إنشاء الحساب")}
                   </Text>
                   <Ionicons name={ar ? "arrow-back" : "arrow-forward"} size={20} color="#ffffff" />
                 </>
               )}
             </Pressable>
 
+            {mode === "reset" && !codeHidden && (
+              <Pressable onPress={resendCode} disabled={busy || resendIn > 0} style={styles.altLink} accessibilityRole="button">
+                <Text style={[styles.altText, resendIn <= 0 && styles.altTextStrong]}>
+                  {resendIn > 0
+                    ? tr(`Send a new code in ${resendIn}s`, `إرسال رمز جديد بعد ${resendIn} ث`)
+                    : tr("Send a new code", "إرسال رمز جديد")}
+                </Text>
+              </Pressable>
+            )}
+            {(mode === "signup" || mode === "signin") && (
             <Pressable onPress={() => switchMode(mode === "signup" ? "signin" : "signup")} style={styles.altLink}>
               <Text style={styles.altText}>
                 {mode === "signup" ? tr("Already have an account? ", "لديك حساب؟ ") : tr("New to Angel Talk? ", "جديد في Angel Talk؟ ")}
                 <Text style={styles.altTextStrong}>{mode === "signup" ? tr("Sign in", "تسجيل الدخول") : tr("Create an account", "أنشئ حساباً")}</Text>
               </Text>
             </Pressable>
+            )}
           </View>
 
           {/* trust row */}
@@ -639,9 +790,9 @@ function makeStyles(scale: number) {
   stepLine: { position: "absolute", top: 13, left: "62%", right: "-38%", height: z(2), borderRadius: z(1), backgroundColor: "#ece6da" },
   backStep: { flexDirection: "row", alignItems: "center", gap: z(6), alignSelf: "flex-start" },
   backStepText: { fontSize: z(13.5), fontWeight: "800", color: colors.forest },
-  title: { fontSize: z(25), lineHeight: z(32), height: z(32), fontWeight: "900", color: "#ffffff", textAlign: "center", letterSpacing: 0.2 },
+  title: { fontSize: z(25), lineHeight: z(32), height: z(40), fontWeight: "900", color: "#ffffff", textAlign: "center", letterSpacing: 0.2 },
   // always the height of two lines, so Sign up and Sign in have the same hero
-  subtitle: { fontSize: z(14.5), lineHeight: z(21), height: z(46), color: "rgba(255,255,255,0.86)", textAlign: "center", marginTop: z(6), maxWidth: z(340) },
+  subtitle: { fontSize: z(14.5), lineHeight: z(21), height: z(46), color: "rgba(255,255,255,0.86)", textAlign: "center", marginTop: z(0), maxWidth: z(340) },
 
   /* form card, lifted over the hero */
   card: {
@@ -735,6 +886,9 @@ function makeStyles(scale: number) {
   checkboxOn: { backgroundColor: colors.forest, borderColor: colors.forest },
   termsText: { flex: 1, fontSize: z(14), color: colors.textDark },
   termsLink: { color: colors.forest, fontWeight: "800", textDecorationLine: "underline" },
+  forgotLink: { alignSelf: "flex-end", paddingVertical: z(2) },
+  noticeBox: { flexDirection: "row", gap: z(8), alignItems: "flex-start", backgroundColor: "#eef6f2", borderRadius: z(12), padding: z(12), borderWidth: 1, borderColor: "#d5eadf" },
+  noticeText: { flex: 1, color: colors.textDark, fontSize: z(13.5), lineHeight: z(19) },
   errorBox: { flexDirection: "row", gap: z(8), alignItems: "flex-start", backgroundColor: "#fef3f2", borderRadius: z(12), padding: z(12), borderWidth: 1, borderColor: "#fecdca" },
   errorText: { flex: 1, color: "#b42318", fontSize: z(14), fontWeight: "600" },
   primary: {

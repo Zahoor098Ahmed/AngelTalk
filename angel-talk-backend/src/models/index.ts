@@ -1,6 +1,7 @@
 export * from "./base.schema";
 export * from "./User";
 export * from "./RefreshToken";
+export * from "./PasswordReset";
 export * from "./Device";
 export * from "./Consent";
 export * from "./Child";

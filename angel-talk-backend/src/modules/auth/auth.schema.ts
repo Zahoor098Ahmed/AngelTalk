@@ -66,3 +66,13 @@ export const mfaVerifySchema = z.object({
   token: z.string().length(6, "MFA code must be exactly 6 digits"),
 });
 
+export const forgotPasswordSchema = z.object({
+  email: z.string().trim().toLowerCase().email("Invalid email address"),
+  language: z.string().max(10).optional(),
+});
+
+export const resetPasswordSchema = z.object({
+  email: z.string().trim().toLowerCase().email("Invalid email address"),
+  code: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code from the email"),
+  newPassword: changePasswordSchema.shape.newPassword,
+});

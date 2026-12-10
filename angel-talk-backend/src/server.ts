@@ -37,6 +37,10 @@ async function bootstrap() {
       await connectProductionDatabase();
     }
 
+    if (env.PASSWORD_RESET_WITHOUT_CODE) {
+      logger.warn("TESTING PHASE: passwords can be reset with the email alone. Set PASSWORD_RESET_WITHOUT_CODE=false before real families use the app.");
+    }
+
     const app = createApp();
     await encryptedBackups.start();
 

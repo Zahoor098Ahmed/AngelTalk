@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import speakeasy from "speakeasy";
 import qrcode from "qrcode";
@@ -6,10 +7,16 @@ import { User, IUser } from "../../models/User";
 import { RefreshToken } from "../../models/RefreshToken";
 import { Device } from "../../models/Device";
 import { AuditLog } from "../../models/AuditLog";
+import { PasswordReset } from "../../models/PasswordReset";
+import { isMailConfigured, sendMail } from "../../common/mailer";
+import { logger } from "../../common/logger";
+import { env } from "../../config/env";
 import { Child } from "../../models/Child";
 import { FaceEmbedding } from "../../models/FaceEmbedding";
 import { TokenService } from "./token.service";
+import { forgetCachedAccount } from "../../middleware/auth";
 import {
+  AppError,
   BadRequestError,
   ConflictError,
   ForbiddenError,
@@ -19,6 +26,23 @@ import {
   MfaRequiredError,
 } from "../../common/errors";
 import { AuthenticatedUser, UserRole } from "../../common/types";
+
+const RESET_CODE_MS = 15 * 60 * 1000;
+const RESET_RESEND_MS = 60 * 1000;
+const RESET_MAX_PER_HOUR = 5;
+const RESET_MAX_ATTEMPTS = 5;
+
+function resetEmail(code: string, language?: string): { subject: string; text: string; html: string } {
+  const ar = !!language?.startsWith("ar");
+  const c = ar
+    ? { subject: "رمز إعادة تعيين كلمة المرور - Angel Talk", intro: "استخدم هذا الرمز لتعيين كلمة مرور جديدة في Angel Talk:", note: "الرمز صالح لمدة ١٥ دقيقة. إذا لم تطلب ذلك، فتجاهل هذه الرسالة وستبقى كلمة مرورك كما هي." }
+    : { subject: "Your Angel Talk password reset code", intro: "Use this code to set a new password in Angel Talk:", note: "The code works for 15 minutes. If you did not ask for it, ignore this email and your password stays the same." };
+  return {
+    subject: c.subject,
+    text: `${c.intro}\n\n${code}\n\n${c.note}`,
+    html: `<div dir="${ar ? "rtl" : "ltr"}" style="font-family:Arial,sans-serif;max-width:460px;margin:auto;padding:24px;color:#2b2a26"><h2 style="color:#2d5f4f;margin:0 0 16px">Angel Talk</h2><p>${c.intro}</p><p dir="ltr" style="font-size:34px;font-weight:bold;letter-spacing:8px;text-align:center;background:#eef6f2;border-radius:12px;padding:16px;margin:20px 0">${code}</p><p style="color:#6f6a5e;font-size:14px">${c.note}</p></div>`,
+  };
+}
 
 export class AuthService {
   public static async register(data: {
@@ -352,6 +376,7 @@ export class AuthService {
       Child.deleteMany({ ownerId: userId }),
       FaceEmbedding.deleteMany({ ownerId: userId }),
       RefreshToken.deleteMany({ userId }),
+      PasswordReset.deleteOne({ _id: userId }),
       Device.deleteMany({ userId }),
     ]);
     await User.deleteOne({ _id: userId });
@@ -463,6 +488,90 @@ export class AuthService {
     await user.save();
 
     await RefreshToken.updateMany({ userId, revokedAt: null }, { revokedAt: new Date() });
+  }
+
+  private static resetCodeHash(userId: string, code: string): string {
+    return crypto.createHmac("sha256", env.JWT_PIN_SECRET).update(`password-reset:${userId}:${code}`).digest("hex");
+  }
+
+  /**
+   * Emails a 6-digit code. The caller gets the same answer whether or not the email has an account,
+   * so nobody can use this to find out who is registered.
+   *
+   * Without the code step it returns the code, and the app fills it in by itself. That happens on a development
+   * server without an email account, and on any server with PASSWORD_RESET_WITHOUT_CODE=true (testing phase only:
+   * anyone who knows a parent's email can then take over the account).
+   */
+  public static async requestPasswordReset(email: string, language?: string): Promise<string | undefined> {
+    const testingPhase = env.PASSWORD_RESET_WITHOUT_CODE;
+    const withoutCode = testingPhase || (env.NODE_ENV !== "production" && !isMailConfigured());
+    if (!withoutCode && !isMailConfigured()) {
+      logger.error("Password reset requested but SMTP_HOST / SMTP_USER / SMTP_PASS are not set");
+      throw new AppError("Password reset by email is not available right now. Please contact support.", 503, "MAIL_NOT_CONFIGURED");
+    }
+    // therapists and teachers can see several families' children: never without the code in the testing phase
+    const roles = testingPhase ? ["parent"] : ["parent", "slp", "educator"];
+    const user = await User.findOne({ email, status: "active", role: { $in: roles } }).lean();
+    if (!user) {
+      if (withoutCode) throw new NotFoundError("No account uses this email.");
+      return undefined;
+    }
+
+    const now = Date.now();
+    const earlier = await PasswordReset.findById(user._id).lean();
+    const open = earlier && earlier.windowEndsAt.getTime() > now ? earlier : null;
+    // at most one email a minute and five an hour per account
+    if (!withoutCode && open && (now - open.lastSentAt.getTime() < RESET_RESEND_MS || open.sentCount >= RESET_MAX_PER_HOUR)) return undefined;
+
+    const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
+    await PasswordReset.findByIdAndUpdate(
+      user._id,
+      {
+        codeHash: this.resetCodeHash(user._id, code),
+        codeExpiresAt: new Date(now + RESET_CODE_MS),
+        attempts: 0,
+        sentCount: (open?.sentCount ?? 0) + 1,
+        lastSentAt: new Date(now),
+        windowEndsAt: open?.windowEndsAt ?? new Date(now + 60 * 60 * 1000),
+      },
+      { upsert: true }
+    );
+
+    if (withoutCode) return code;
+    // not awaited: the answer must not take longer for emails that have an account
+    void sendMail({ to: user.email, ...resetEmail(code, language) }).catch((err) =>
+      logger.error({ err: (err as Error).message }, "Could not send the password reset email")
+    );
+    return undefined;
+  }
+
+  /** Sets a new password with the emailed code; the code works once and every device is signed out. */
+  public static async resetPassword(email: string, code: string, newPassword: string): Promise<void> {
+    const invalid = () => new BadRequestError("This code is wrong or has expired. Check the email, or ask for a new code.", "INVALID_RESET_CODE");
+    const user = await User.findOne({ email, status: "active", role: { $in: ["parent", "slp", "educator"] } }).lean();
+    if (!user) throw invalid();
+
+    // counting the try and checking the limit in one step, so parallel guesses cannot get extra tries
+    const record = await PasswordReset.findOneAndUpdate(
+      { _id: user._id, attempts: { $lt: RESET_MAX_ATTEMPTS }, codeExpiresAt: { $gt: new Date() } },
+      { $inc: { attempts: 1 } }
+    ).lean();
+    const codeHash = this.resetCodeHash(user._id, code);
+    if (!record || !crypto.timingSafeEqual(Buffer.from(record.codeHash), Buffer.from(codeHash))) throw invalid();
+    const used = await PasswordReset.deleteOne({ _id: user._id, codeHash });
+    if (used.deletedCount !== 1) throw invalid();
+
+    const passwordHash = await bcrypt.hash(newPassword, 12);
+    await User.updateOne({ _id: user._id }, { $set: { passwordHash }, $inc: { tokenVersion: 1 } });
+    await RefreshToken.updateMany({ userId: user._id, revokedAt: null }, { revokedAt: new Date() });
+    forgetCachedAccount(user._id); // so old sessions stop and the new sign-in works at once
+    await AuditLog.create({
+      actorId: user._id,
+      action: "user.password_reset",
+      targetType: "user",
+      targetId: user._id,
+      meta: {},
+    });
   }
 
   public static async setupMfa(userId: string): Promise<{ secret: string; qrCode: string }> {

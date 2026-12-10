@@ -1,2 +1,6 @@
 # Face AI model weights: never convert line endings
 *.bin binary
+
+# Linux scripts must keep LF line endings
+deploy/* text eol=lf
+deploy/*.ps1 text eol=crlf

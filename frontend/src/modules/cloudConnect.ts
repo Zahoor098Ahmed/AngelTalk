@@ -19,11 +19,11 @@ import {
   isDeletedWord,
   topLevelCategories,
 } from "./customCategories";
-import { loadChildren } from "./storage";
+import { adoptChildren, defaultTags, getActiveAccount, loadChildren, saveChildren } from "./storage";
 import { buildProfileRecords } from "./cloudProfiles";
 import { canonicalWordEn, registerTranslations } from "./i18n";
 import { registerVerbForms, sFormOf, type VerbForms } from "./verbForms";
-import type { CustomCategory, CustomWord } from "../types";
+import type { ChildProfile, CustomCategory, CustomWord } from "../types";
 
 const ACCOUNT_KEY = "angeltalk_cloud_account";
 const SENT_KEY = "angeltalk_cloud_profiles_sent_v1";
@@ -120,6 +120,51 @@ async function pushChanges(): Promise<number> {
     await AsyncStorage.setItem(SENT_KEY, JSON.stringify(sent));
   }
   return applied;
+}
+
+// ---------- children of this account (server -> a new phone) ----------
+
+const RESTORE_KEY = "angeltalk_restore_children_pending";
+
+/**
+ * After sign-in: adds the account's children that are not on this phone yet.
+ * Only the basic profile (name, age, needs) is on the server; boards and face data stay on the old phone.
+ * When the server cannot be reached it stays pending and the next sync tries again.
+ */
+export async function restoreChildrenAfterSignIn(): Promise<void> {
+  await AsyncStorage.setItem(RESTORE_KEY, "1");
+  await restorePendingChildren();
+}
+
+async function restorePendingChildren(): Promise<void> {
+  if (!(await AsyncStorage.getItem(RESTORE_KEY))) return;
+  const account = getActiveAccount();
+  const meRes = await authFetch("/api/v1/auth/me");
+  if (!meRes.ok) return;
+  const myId = (await meRes.json())?.data?.user?.id as string | undefined;
+  const res = await authFetch("/api/v1/sync/pull");
+  if (!myId || !res.ok) return;
+  type ServerChild = { _id: string; ownerId: string; name: string; age: number; diagnoses?: ChildProfile["diagnoses"]; photoUrl?: string; deletedAt?: string | null };
+  const rows = ((await res.json())?.data?.tables?.children ?? []) as ServerChild[];
+  if (getActiveAccount() !== account) return; // another parent signed in while waiting
+  adoptChildren(rows.filter((r) => r.ownerId === myId && !r.deletedAt).map((r) => r._id));
+  const here = new Set(loadChildren().map((c) => c.id));
+  const missing = rows
+    .filter((r) => r.ownerId === myId && !r.deletedAt && !here.has(r._id))
+    .map((r): ChildProfile => ({
+      id: r._id,
+      name: r.name,
+      age: r.age,
+      diagnoses: r.diagnoses ?? [],
+      allowedTags: defaultTags,
+      embedding: [],
+      enrolledAt: Date.now(),
+      stars: 0,
+      badges: [],
+      photoUrl: r.photoUrl,
+    }));
+  if (missing.length) saveChildren([...loadChildren(), ...missing]);
+  await AsyncStorage.removeItem(RESTORE_KEY);
 }
 
 // ---------- receiving (admin panel -> app) ----------
@@ -247,6 +292,7 @@ async function pullContent(): Promise<void> {
 async function syncOnce(): Promise<void> {
   if (!(await checkServerHealth())) return;
   if (!(await ensureSignedIn())) return;
+  await restorePendingChildren();
   await pushChanges();
   await pullContent();
 }

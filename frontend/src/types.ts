@@ -120,6 +120,8 @@ export interface ChildProfile {
   id: string;
   name: string;
   age: number;
+  /** Email of the parent account this child was added under; only that account sees the child on this phone. */
+  accountEmail?: string;
   diagnoses: DiagnosisType[];
   allowedTags: ContentTag[];
   embedding: number[];
@@ -225,6 +227,7 @@ export const ALL_NOUN_FORMS: NounFormKey[] = ["one", "many", "ones", "manys"];
 
 export type AppScreen =
   | 'landing'
+  | 'account'
   | 'onboarding-quick'
   | 'face-scan'
   | 'home'

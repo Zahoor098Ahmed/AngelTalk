@@ -113,8 +113,7 @@ export default function FaceScanScreen({ onMatch, onNoMatch, onParentArea, onAdm
       if (!hasCompatibleEmbeddings) {
         console.warn("[FaceScan] Enrolled profiles have legacy face embeddings. Re-enrollment required.");
         setPhase("nomatch");
-        setStatusMsg("Face profile update required. Tap Add Child to re-enroll face.");
-        speak("Please re-enroll face to continue", lang, settings.soundEnabled);
+        setStatusMsg(lang === "ar-SA" ? "افتح ملف الطفل من منطقة ولي الأمر" : lang === "ur-PK" ? "بچے کا پروفائل والدین کے حصے سے کھولیں" : "Open your child from the Parent / Doctor Area");
         return;
       }
 

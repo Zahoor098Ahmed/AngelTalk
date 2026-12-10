@@ -24,6 +24,24 @@ export class AuthController {
     }
   }
 
+  public static async forgotPassword(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const developmentCode = await AuthService.requestPasswordReset(req.body.email, req.body.language);
+      sendSuccess(res, developmentCode ? { developmentCode } : null, "If this email has an account, we have sent a 6-digit code to it.");
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async resetPassword(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      await AuthService.resetPassword(req.body.email, req.body.code, req.body.newPassword);
+      sendSuccess(res, null, "Password changed");
+    } catch (err) {
+      next(err);
+    }
+  }
+
   public static async refresh(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const ip = req.ip || req.socket.remoteAddress;
