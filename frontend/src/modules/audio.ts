@@ -24,6 +24,26 @@ import { arabicLetterName, arabicPausalSpeech, isSaudiVoice } from "./saudiArabi
 
 const CLIP_DIR = `${FileSystem.documentDirectory}voice/`;
 
+/**
+ * The phone's installed voices, asked for once (asking on every tap took up to a second on some phones).
+ * An empty or failed answer is asked again next time.
+ */
+let voicesPromise: Promise<Speech.Voice[]> | null = null;
+export function phoneVoices(): Promise<Speech.Voice[]> {
+  if (!voicesPromise) {
+    voicesPromise = Speech.getAvailableVoicesAsync()
+      .then((v) => {
+        if (!v.length) voicesPromise = null;
+        return v;
+      })
+      .catch(() => {
+        voicesPromise = null;
+        return [];
+      });
+  }
+  return voicesPromise;
+}
+
 async function ensureDir() {
   try {
     const info = await FileSystem.getInfoAsync(CLIP_DIR);
@@ -704,18 +724,10 @@ export function parseAlphaNumSpeech(
   return { text: original, targetLang: emojiLang };
 }
 
-async function speakWord(
-  text: string,
-  lang: LanguageCode,
-  rate: number,
-  voiceType: import("../types").VoiceType = "boy",
-  emoji?: string
-): Promise<void> {
+/** What is really said for a tile, in which language (shared by speaking and by the voice prefetch). */
+function prepareSpeech(text: string, lang: LanguageCode, emoji?: string) {
   const parsed = parseAlphaNumSpeech(text, emoji);
   let textToSpeak = parsed.text;
-  if (!textToSpeak) return;
-  const playbackId = sentencePlaybackId;
-  setSpeechSpeed(rate);
 
   // Only translate general board words when NOT speaking a language-specific Alphabet/Numeral card
   if (!parsed.targetLang) {
@@ -735,6 +747,56 @@ async function speakWord(
 
   if (speechLang === "ar-SA") textToSpeak = arabicPausalSpeech(textToSpeak);
   const useUrduVoice = speechLang === "ur-PK" && onlineVoiceFor(textToSpeak, "ur") === "ur";
+  const preferredVoice = speechLang === "ar-SA"
+    ? isSaudiVoice
+    : useUrduVoice
+      ? isPakistaniUrduVoice
+      : speechLang === "en-US" ? isUsEnglishVoice : undefined;
+  return { parsed, textToSpeak, speechLang, useUrduVoice, preferredVoice };
+}
+
+/** Wakes the phone's speech engine and reads its voice list, so the first tap speaks at once. */
+export function warmUpSpeech(lang: LanguageCode): void {
+  if (Platform.OS === "web") return;
+  void phoneVoices();
+  try {
+    Speech.speak(" ", { language: lang, volume: 0 });
+  } catch {
+    /* only a head start */
+  }
+}
+
+/**
+ * Arabic / Urdu words without a voice on the phone are spoken by the online voice.
+ * Downloading the words on screen ahead of time makes the tap instant (and works offline later).
+ */
+export async function prefetchWordVoices(texts: string[], lang: LanguageCode): Promise<void> {
+  if (Platform.OS === "web" || (lang !== "ar-SA" && lang !== "ur-PK")) return;
+  const voices = await phoneVoices();
+  for (const text of texts.slice(0, 60)) {
+    const { textToSpeak, speechLang, preferredVoice } = prepareSpeech(text, lang);
+    const prefix = speechLang.split("-")[0].toLowerCase();
+    if (!textToSpeak || (prefix !== "ar" && prefix !== "ur")) continue;
+    if (preferredVoice && voices.some((v) => preferredVoice(v.language))) continue; // the phone speaks it itself
+    const clean = textToSpeak.trim();
+    const url = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(clean)}&tl=${onlineVoiceFor(clean, prefix)}&client=gtx`;
+    await downloadNativeTts(clean, prefix, url);
+  }
+}
+
+async function speakWord(
+  text: string,
+  lang: LanguageCode,
+  rate: number,
+  voiceType: import("../types").VoiceType = "boy",
+  emoji?: string
+): Promise<void> {
+  const prep = prepareSpeech(text, lang, emoji);
+  const { parsed, speechLang, useUrduVoice, preferredVoice } = prep;
+  let textToSpeak = prep.textToSpeak;
+  if (!textToSpeak) return;
+  const playbackId = sentencePlaybackId;
+  setSpeechSpeed(rate);
 
   const profile = {
     boy: { pitch: 1.25, rateMultiplier: 1.0 },
@@ -745,11 +807,6 @@ async function speakWord(
 
   const finalRate = Math.max(0.5, Math.min(1.5, useUrduVoice ? rate : rate * profile.rateMultiplier));
   const pitch = useUrduVoice ? 1 : profile.pitch;
-  const preferredVoice = speechLang === "ar-SA"
-    ? isSaudiVoice
-    : useUrduVoice
-      ? isPakistaniUrduVoice
-      : speechLang === "en-US" ? isUsEnglishVoice : undefined;
 
   // Check if a genuine system voice for the target language is installed on this device/browser
   let nativeVoiceFound = false;
@@ -777,7 +834,7 @@ async function speakWord(
   }
 
   if (preferredVoice && Platform.OS !== "web") {
-    const voices = await Speech.getAvailableVoicesAsync().catch(() => []);
+    const voices = await phoneVoices();
     if (playbackId !== sentencePlaybackId) return;
     chosenVoice = voices.find((voice) => preferredVoice(voice.language))?.identifier;
     nativeVoiceFound = Boolean(chosenVoice);

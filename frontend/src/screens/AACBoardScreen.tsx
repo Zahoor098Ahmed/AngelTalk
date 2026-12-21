@@ -24,7 +24,7 @@ import {
   recordWordUseByWordId,
   subscribeCategories,
 } from "../modules/customCategories";
-import { playWord, playSentence, stopSentence, preloadTTS, type SpokenWord } from "../modules/audio";
+import { playWord, playSentence, stopSentence, preloadTTS, prefetchWordVoices, warmUpSpeech, type SpokenWord } from "../modules/audio";
 import { dictUrl } from "../modules/imageLibrary";
 import { getPictogramUrl, pictureFixFor } from "../modules/aacPictograms";
 import UNIQUE_PICTURES from "../modules/uniquePictures";
@@ -731,6 +731,18 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
     return current ? [...current.words].filter((w) => !w.hidden).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)) : [];
   }, [current, currentId, ready, tick]);
 
+  // the phone's voice is ready before the first tap
+  useEffect(() => {
+    warmUpSpeech(lang);
+  }, [lang]);
+  // Arabic / Urdu words of the open folder are fetched ahead, so a tap speaks at once (no download on the tap)
+  useEffect(() => {
+    if (!ready) return;
+    const texts = rawWords.map((w) => (boardMode === "phrase" && w.phrase ? w.phrase : w.label));
+    const timer = setTimeout(() => void prefetchWordVoices(texts, lang).catch(() => undefined), 800);
+    return () => clearTimeout(timer);
+  }, [rawWords, lang, ready, boardMode]);
+
   const isActionsCategory = useMemo(() => {
     if (!current) return false;
     const isActName = (str: string) => {
@@ -984,11 +996,8 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
     if (lastTapRef.current.id === w.id && now - lastTapRef.current.time < 250) return;
     lastTapRef.current = { id: w.id, time: now };
 
-    tapFeedback();
-    recordWordUsage(child.id, w.label);
-    recordWordUseByWordId(w.id);
     const isPhraseMode = boardMode === "phrase";
-    // Instant clear pronunciation of tapped card in selected voice / card language
+    // the voice starts first, before anything else this tap does
     void playWord(
       { label: w.label, phrase: w.phrase, emoji: w.emoji, audioUri: w.audioUri, useTextToSpeech: w.useTextToSpeech },
       lang,
@@ -996,6 +1005,12 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
       voiceType,
       isPhraseMode
     );
+    tapFeedback();
+    // counting the tap waits until the voice is on its way
+    setTimeout(() => {
+      recordWordUsage(child.id, w.label);
+      recordWordUseByWordId(w.id);
+    }, 0);
     // Always add tapped word once to sentence strip at the top
     setSentence((prev) => [...prev, toChip(w, prev.length)]);
   }

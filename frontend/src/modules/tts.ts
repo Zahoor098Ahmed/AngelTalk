@@ -2,6 +2,7 @@ import * as Speech from "expo-speech";
 import type { LanguageCode, VoiceType } from "../types";
 import { wordLabel, canonicalWordEn } from "./i18n";
 import { arabicPausalSpeech, isSaudiVoice } from "./saudiArabic";
+import { phoneVoices } from "./audio";
 
 export interface VoiceProfile {
   pitch: number;
@@ -82,7 +83,7 @@ export async function speak(
     }
 
     if (preferredVoice && Platform.OS !== "web") {
-      const voices = await Speech.getAvailableVoicesAsync().catch(() => []);
+      const voices = await phoneVoices();
       chosenVoice = voices.find((voice) => preferredVoice(voice.language))?.identifier;
       nativeVoiceFound = Boolean(chosenVoice);
     }

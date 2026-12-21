@@ -294,8 +294,7 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
     if (!voicePlan) return rows;
     const selectedShelfName = voiceTargetShelf?.name || currentShelf?.name || "Selected shelf";
     const selectedSubName =
-      (voiceSubCatId && getCategory(voiceSubCatId)?.name) ||
-      (voiceTargetSubCats.length > 0 ? voiceTargetSubCats[0].name : selectedShelfName);
+      (voiceSubCatId && getCategory(voiceSubCatId)?.name) || selectedShelfName;
 
     voicePlan.shelves.forEach((shelf) => {
       const shelfName = shelf.name || selectedShelfName;
@@ -646,13 +645,8 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
       const initialShelfId = initialShelf?.id || null;
       setBulkWordsShelfId(initialShelfId);
       const subs = initialShelf ? childCategories(initialShelf.id) : [];
-      if (selectedSubCatId && subs.some((s) => s.id === selectedSubCatId)) {
-        setModalTargetCatId(selectedSubCatId);
-      } else if (subs.length > 0) {
-        setModalTargetCatId(subs[0].id);
-      } else {
-        setModalTargetCatId(null);
-      }
+      // the open sub-category, else straight into the open category (never its first sub-category)
+      setModalTargetCatId(selectedSubCatId && subs.some((s) => s.id === selectedSubCatId) ? selectedSubCatId : initialShelfId);
     } else if (tab === "subcats") {
       setBulkTargetShelfId(currentShelf?.id || (cats[0] ? cats[0].id : null));
     }
@@ -877,11 +871,9 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
   }
 
   function openAddWordUnified() {
+    // the open sub-category, else straight into the open category
     if (selectedSubCatId) {
       setModalTargetCatId(selectedSubCatId);
-    } else if (subCats.length > 0) {
-      setModalTargetCatId(subCats[0].id);
-      setSelectedSubCatId(subCats[0].id);
     } else if (currentShelf) {
       setModalTargetCatId(currentShelf.id);
     }
@@ -900,7 +892,6 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
     let targetCat =
       (modalTargetCatId ? getCategory(modalTargetCatId) : null) ||
       (selectedSubCatId ? getCategory(selectedSubCatId) : null) ||
-      (subCats.length > 0 ? subCats[0] : null) ||
       currentShelf;
 
     if (!targetCat) {
@@ -1086,14 +1077,8 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
     if (modalTargetCatId) {
       targetCat = getCategory(modalTargetCatId);
     }
-    // Words belong to sub-category if present, or directly to shelf if no sub-categories exist
-    if (!targetCat || targetCat.id === targetWordsShelf?.id) {
-      if (targetWordsSubCats.length > 0) {
-        targetCat = targetWordsSubCats[0];
-      } else {
-        targetCat = targetWordsShelf || currentShelf || undefined;
-      }
-    }
+    // the chosen sub-category, or straight into the category
+    if (!targetCat) targetCat = targetWordsShelf || currentShelf || undefined;
     if (!bulkWordsText.trim() || !targetCat) return;
 
     const items = bulkWordsText
@@ -1284,13 +1269,8 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
     const initialShelf = currentShelf || cats[0] || null;
     setVoiceShelfId(initialShelf?.id || null);
     const subs = initialShelf ? childCategories(initialShelf.id) : [];
-    if (selectedSubCatId && subs.some((s) => s.id === selectedSubCatId)) {
-      setVoiceSubCatId(selectedSubCatId);
-    } else if (subs.length > 0) {
-      setVoiceSubCatId(subs[0].id);
-    } else {
-      setVoiceSubCatId(null);
-    }
+    // words go where the parent is: the open sub-category, or straight into the open category
+    setVoiceSubCatId(selectedSubCatId && subs.some((s) => s.id === selectedSubCatId) ? selectedSubCatId : null);
     setVoiceOpen(true);
     startVoiceCapture(false);
   }
@@ -1366,8 +1346,7 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
         const matchedShelf = cats.find((c) => c.name.toLowerCase() === targetLower);
         if (matchedShelf) {
           setVoiceShelfId(matchedShelf.id);
-          const subs = childCategories(matchedShelf.id);
-          if (subs.length > 0) setVoiceSubCatId(subs[0].id);
+          setVoiceSubCatId(null); // straight into the category that was said
         }
       }
     }
@@ -1618,10 +1597,11 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
             .flatMap((sh) => childCategories(sh.id))
             .find((c) => sameName(c.name, subName));
           const shelfNamed = elsewhere ? undefined : topLevelCategories().find((c) => sameName(c.name, subName));
-          const target = elsewhere || (shelfNamed && (childCategories(shelfNamed.id)[0] || findOrCreateSub(shelfNamed, "General")));
+          // a category that was named gets the words itself (no "General" sub-category is made)
+          const target = elsewhere || shelfNamed;
           if (target) {
-            if (!firstShelf || firstShelf.id === shelf.id) firstShelf = getCategory(target.parentCategoryId ?? "") ?? firstShelf;
-            if (!firstSub) firstSub = target;
+            if (!firstShelf || firstShelf.id === shelf.id) firstShelf = (target.parentCategoryId ? getCategory(target.parentCategoryId) : target) ?? firstShelf;
+            if (!firstSub && target.parentCategoryId) firstSub = target;
             const inserts = insertsFor(subNode.words);
             if (inserts.length > 0) addWordsBulk(target.id, inserts);
             touchedCats.push(target.id);
@@ -1637,14 +1617,12 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
 
       // Words spoken straight after a shelf: add directly to shelf if no subcategories exist, or to target subcategory
       if (node.words.some((w) => w.name.trim())) {
-        const subsOfShelf = childCategories(shelf.id);
         const targetSub =
-          (!node.name && voiceSubCatId && getCategory(voiceSubCatId)?.parentCategoryId === shelf.id
+          !node.name && voiceSubCatId && getCategory(voiceSubCatId)?.parentCategoryId === shelf.id
             ? getCategory(voiceSubCatId)
-            : undefined) ||
-          (subsOfShelf.length > 0 ? subsOfShelf[0] : null);
+            : undefined;
 
-        // If category has no subcategories, add directly to shelf!
+        // no sub-category chosen: straight into the category (never its first sub-category)
         const destCat = targetSub || shelf;
         if (!firstSub && targetSub) firstSub = targetSub;
         let inserts = insertsFor(node.words);
@@ -1767,12 +1745,8 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
         targetCat = getCategory(voiceSubCatId);
       }
       if (!targetCat) {
-        if (voiceTargetSubCats.length > 0) {
-          targetCat = voiceTargetSubCats[0];
-        } else {
-          // If shelf has no sub-categories or none chosen, add directly into the shelf!
-          targetCat = voiceTargetShelf || currentShelf || undefined;
-        }
+        // no sub-category chosen: straight into the category
+        targetCat = voiceTargetShelf || currentShelf || undefined;
       }
       if (!targetCat) {
         Alert.alert("Category Required", "Please select or create a category first.");
@@ -3142,8 +3116,7 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                           key={c.id}
                           onPress={() => {
                             setVoiceShelfId(c.id);
-                            const subs = childCategories(c.id);
-                            setVoiceSubCatId(subs.length > 0 ? subs[0].id : null);
+                            setVoiceSubCatId(null);
                           }}
                           style={[styles.modalTargetPill, isSelected && styles.modalTargetPillActive]}
                         >
@@ -3796,12 +3769,22 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
             {/* Target Category / Sub-Category Selector: Only shown when at root shelf level with no sub-category selected */}
             {!selectedSubCatId && subCats.length > 0 ? (
               <View style={{ marginBottom: 14 }}>
-                <Text style={styles.fieldLabel}>Save words to sub-category</Text>
+                <Text style={styles.fieldLabel}>Save words to</Text>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={styles.modalTargetRow}
                 >
+                  {currentShelf && (
+                    <Pressable
+                      onPress={() => setModalTargetCatId(currentShelf.id)}
+                      style={[styles.modalTargetPill, (!modalTargetCatId || modalTargetCatId === currentShelf.id) && styles.modalTargetPillActive]}
+                    >
+                      <Text style={[styles.modalTargetPillText, (!modalTargetCatId || modalTargetCatId === currentShelf.id) && styles.modalTargetPillTextActive]}>
+                        ★ Directly in "{currentShelf.name}"
+                      </Text>
+                    </Pressable>
+                  )}
                   {subCats.map((sc) => (
                     <Pressable
                       key={sc.id}
@@ -4328,7 +4311,7 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                   <Text style={styles.modalTitle}>Bulk Creator Center</Text>
                   <Text style={styles.modalSubtitle}>
                     {bulkModalTab === "words"
-                      ? `Add words to sub-category: ${modalTargetCatId && targetWordsSubCats.some((s) => s.id === modalTargetCatId) ? getCategory(modalTargetCatId)?.name : targetWordsSubCats[0]?.name || "Select sub-category"}`
+                      ? `Add words to: ${(modalTargetCatId && getCategory(modalTargetCatId)?.name) || targetWordsShelf?.name || "Select a category"}`
                       : bulkModalTab === "shelves"
                       ? "Create multiple main shelves and sub-categories"
                       : `Add sub-categories to ${(bulkTargetShelfId ? cats.find((c) => c.id === bulkTargetShelfId)?.name : null) || currentShelf?.name || "Shelf"}`}
@@ -4437,8 +4420,7 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                             key={c.id}
                             onPress={() => {
                               setBulkWordsShelfId(c.id);
-                              const subs = childCategories(c.id);
-                              setModalTargetCatId(subs.length > 0 ? subs[0].id : null);
+                              setModalTargetCatId(c.id);
                             }}
                             style={[
                               styles.modalTargetPill,
@@ -4480,6 +4462,16 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                         showsHorizontalScrollIndicator={false}
                         contentContainerStyle={styles.modalTargetRow}
                       >
+                        {targetWordsShelf && (
+                          <Pressable
+                            onPress={() => setModalTargetCatId(targetWordsShelf.id)}
+                            style={[styles.modalTargetPill, (!modalTargetCatId || modalTargetCatId === targetWordsShelf.id) && styles.modalTargetPillActive]}
+                          >
+                            <Text style={[styles.modalTargetPillText, (!modalTargetCatId || modalTargetCatId === targetWordsShelf.id) && styles.modalTargetPillTextActive]}>
+                              ★ Directly in "{targetWordsShelf.name}"
+                            </Text>
+                          </Pressable>
+                        )}
                         {targetWordsSubCats.map((sc) => (
                           <Pressable
                             key={sc.id}
@@ -4501,21 +4493,7 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                         ))}
                       </ScrollView>
                     ) : (
-                      <View style={styles.noSubCatsBox}>
-                        <Ionicons name="alert-circle-outline" size={16} color="#D97706" />
-                        <Text style={styles.noSubCatsText}>
-                          "{targetWordsShelf?.name}" has no sub-categories yet. Words can only be added to sub-categories.
-                        </Text>
-                        <Pressable
-                          onPress={() => {
-                            setBulkTargetShelfId(targetWordsShelf?.id || null);
-                            setBulkModalTab("subcats");
-                          }}
-                          style={styles.quickCreateSubCatBtn}
-                        >
-                          <Text style={styles.quickCreateSubCatBtnText}>+ Create sub-categories</Text>
-                        </Pressable>
-                      </View>
+                      <Text style={styles.noSubCatsText}>Words go straight into "{targetWordsShelf?.name}".</Text>
                     )}
                   </View>
 
@@ -4645,9 +4623,9 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                     onPress={handleBulkAddWords}
                     style={[
                       styles.actionPillBtn,
-                      (parsedBulkWords.length === 0 || targetWordsSubCats.length === 0 || !modalTargetCatId) && { opacity: 0.5 },
+                      (parsedBulkWords.length === 0 || !(modalTargetCatId || targetWordsShelf)) && { opacity: 0.5 },
                     ]}
-                    disabled={parsedBulkWords.length === 0 || targetWordsSubCats.length === 0 || !modalTargetCatId}
+                    disabled={parsedBulkWords.length === 0 || !(modalTargetCatId || targetWordsShelf)}
                   >
                     <Ionicons name="flash" size={16} color="#FFFFFF" />
                     <Text style={styles.actionPillBtnText}>

@@ -3357,8 +3357,9 @@ export function cleanAndDeduplicateCategories() {
     coreCat.words.forEach((w, i) => { w.order = i; });
   }
 
-  // Ensure that ANY category with child subcategories has ZERO loose words outside its subcategories.
-  // All words must belong strictly inside the child subcategories.
+  // Built-in words left loose in a category that has sub-categories are sorted into them.
+  // Words a parent or therapist added (isCustom) stay exactly where they were put: straight in a
+  // category is allowed next to its sub-categories, and no "General" sub-category is made for them.
   const parentIdsWithSubCats = new Set<string>();
   for (const c of cache) {
     if (c.parentCategoryId) {
@@ -3370,7 +3371,7 @@ export function cleanAndDeduplicateCategories() {
     const isSeedWithDirectWords =
       STARTER.some((s) => s.words.length > 0 && s.name.toLowerCase() === folderEnglishName(c).toLowerCase()) ||
       STARTER_SUBCATEGORIES.some((s) => s.words.length > 0 && s.name.toLowerCase() === (c.seedName || folderEnglishName(c)).toLowerCase());
-    if (parentIdsWithSubCats.has(c.id) && c.words.length > 0 && !isSeedWithDirectWords) {
+    if (parentIdsWithSubCats.has(c.id) && c.words.some((w) => !w.isCustom) && !isSeedWithDirectWords) {
       // Find subcategories belonging to this parent
       const subCatsOfParent = cache.filter((sc) => sc.parentCategoryId === c.id);
       let generalSub: CustomCategory | undefined;
@@ -3402,6 +3403,7 @@ export function cleanAndDeduplicateCategories() {
       if (subCatsOfParent.length > 0) {
         // Move any words from parent into appropriate child subcategory or first child if not already present
         for (const w of c.words) {
+          if (w.isCustom) continue; // the family's own word: stays in this category
           const wLower = (canonicalWordEn(w.label) || w.label).trim().toLowerCase();
           const matchingInSub = subCatsOfParent
             .flatMap((sc) => sc.words)
@@ -3469,7 +3471,7 @@ export function cleanAndDeduplicateCategories() {
           }
         }
       }
-      c.words = [];
+      c.words = c.words.filter((w) => w.isCustom);
       changed = true;
     }
   }
@@ -4088,14 +4090,24 @@ export function setWordHidden(catId: string, wordId: string, hidden: boolean) {
 }
 
 /** Bump a tile's tap count + last-used timestamp, wherever it lives (used for the child-facing board's core-words injection, where the owning folder isn't the one currently open). */
+let useSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Counts a tap. Saving the whole board on every tap held the voice back by seconds on slower phones,
+ * so taps are saved together a few seconds after the child stops tapping (the counts only show on parent pages).
+ */
 export function recordWordUseByWordId(wordId: string) {
   for (const c of cache) {
     const w = c.words.find((x) => x.id === wordId);
     if (w) {
       w.useCount = (w.useCount ?? 0) + 1;
       w.lastUsedAt = Date.now();
-      cache = [...cache];
-      persist();
+      if (useSaveTimer) clearTimeout(useSaveTimer);
+      useSaveTimer = setTimeout(() => {
+        useSaveTimer = null;
+        cache = [...cache];
+        persist();
+      }, 4000);
       return;
     }
   }

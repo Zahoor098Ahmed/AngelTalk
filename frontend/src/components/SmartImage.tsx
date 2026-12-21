@@ -4,14 +4,32 @@ import { SvgUri, SvgXml } from "react-native-svg";
 import { cachedWordImage, normalizeWordImage } from "../modules/normalizeWordImage";
 import { cachedSoftRed, softenRedNative } from "../modules/nativeSoftenRed";
 
-function getInlineSvg(uri?: string): string | undefined {
-  const prefix = "data:image/svg+xml,";
-  if (!uri?.startsWith(prefix)) return undefined;
-  try {
-    return decodeURIComponent(uri.slice(prefix.length));
-  } catch {
-    return undefined;
+const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/** base64 -> text (UTF-8), without relying on atob / TextDecoder being on the phone */
+function decodeBase64Utf8(b64: string): string {
+  const clean = b64.replace(/[^A-Za-z0-9+/]/g, "");
+  let hex = "";
+  for (let i = 0; i < clean.length; i += 4) {
+    const n = (B64.indexOf(clean[i]) << 18) | (B64.indexOf(clean[i + 1]) << 12) | (B64.indexOf(clean[i + 2] ?? "A") << 6) | B64.indexOf(clean[i + 3] ?? "A");
+    const bytes = [(n >> 16) & 255, (n >> 8) & 255, n & 255].slice(0, Math.max(1, Math.min(3, clean.length - i - 1)));
+    for (const b of bytes) hex += "%" + b.toString(16).padStart(2, "0");
   }
+  return decodeURIComponent(hex);
+}
+
+/** Phones' <Image> cannot draw SVG: both "data:image/svg+xml,<svg…>" and "data:image/svg+xml;base64,…" are drawn with SvgXml instead. */
+function getInlineSvg(uri?: string): string | undefined {
+  const plain = "data:image/svg+xml,";
+  const base64 = "data:image/svg+xml;base64,";
+  try {
+    if (uri?.startsWith(plain)) return decodeURIComponent(uri.slice(plain.length));
+    // the web browser already draws these well (as before); only phones need the SVG drawer
+    if (Platform.OS !== "web" && uri?.startsWith(base64)) return decodeBase64Utf8(uri.slice(base64.length));
+  } catch {
+    /* not a readable SVG: falls back to <Image> */
+  }
+  return undefined;
 }
 
 /** Shared, shadow-free picture frame for word images throughout the app. */

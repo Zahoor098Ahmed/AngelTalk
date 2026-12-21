@@ -20,7 +20,7 @@ import {
   type ImageHit,
   type ImageSource,
 } from "../modules/imageSearch";
-import { topLevelCategories, createBlankCategory, addWord, addWordsBulk, childCategories } from "../modules/customCategories";
+import { topLevelCategories, createBlankCategory, addWord, addWordsBulk } from "../modules/customCategories";
 import { getPictogramUrl } from "../modules/aacPictograms";
 import { generateAllVerbForms, sFormOf } from "../modules/verbForms";
 import { resolveEmoji } from "../modules/wordImage";
@@ -176,11 +176,8 @@ export default function AddByVoiceScreen({ visible, onClose, onSaved, presetCate
 
   // --- step 4: category + save ---
   function saveToCategory(catId: string, overrideImg?: string) {
-    let targetId = catId;
-    const subs = childCategories(catId);
-    if (subs.length > 0) {
-      targetId = subs[0].id;
-    }
+    // into the folder that is open (it shows its own words next to its sub-folders), never its first sub-folder
+    const targetId = catId;
     const cleanWord = word.trim();
     const effectiveImg = overrideImg ?? imageUri;
     const wordsList = cleanWord
