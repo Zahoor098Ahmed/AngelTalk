@@ -25,6 +25,61 @@ import { arabicLetterName, arabicPausalSpeech, isSaudiVoice } from "./saudiArabi
 const CLIP_DIR = `${FileSystem.documentDirectory}voice/`;
 
 /**
+ * On Android, stop() and speak() reach the phone's voice separately; a stop that lands after the next
+ * speak() silenced that word ("man" said nothing, the next word spoke). Every speak waits for the last stop.
+ */
+let pendingStop: Promise<unknown> = Promise.resolve();
+
+/**
+ * Screens wait for this before redrawing after a tap: the sound is handed to the phone first,
+ * so a big redraw (a long folder, the sentence strip) can never hold a word back.
+ */
+let sentWaiters: (() => void)[] = [];
+function markSpeechSent(): void {
+  const waiting = sentWaiters;
+  sentWaiters = [];
+  waiting.forEach((f) => f());
+}
+export function whenSpeechSent(maxWaitMs = 250): Promise<void> {
+  return new Promise((resolve) => {
+    sentWaiters.push(resolve);
+    setTimeout(resolve, maxWaitMs);
+  });
+}
+/** counts stops: a word asked for before the latest stop is old (a newer tap came) and is not spoken */
+let stopCount = 0;
+export function stopPhoneSpeech(): Promise<unknown> {
+  stopCount += 1;
+  try {
+    pendingStop = Promise.resolve(Speech.stop()).catch(() => undefined);
+  } catch {
+    pendingStop = Promise.resolve();
+  }
+  return pendingStop;
+}
+/** Speech.speak, but only after the last stop has really happened. */
+export function speakAfterStop(text: string, options: Speech.SpeechOptions): void {
+  const askedAt = stopCount;
+  void pendingStop.then(() => {
+    // 50 quick taps: only the newest word speaks, old ones never pile up in the phone's queue
+    if (askedAt !== stopCount) {
+      options.onStopped?.();
+      return;
+    }
+    try {
+      Speech.speak(text, options);
+      markSpeechSent();
+    } catch {
+      options.onError?.(new Error("speak failed") as never);
+    }
+  });
+}
+/** the recorded clip playing on the phone right now (stopped when another word is tapped) */
+let currentNativeClip: ReturnType<typeof createAudioPlayer> | null = null;
+/** stops the online (Arabic/Urdu) voice playing on the phone right now */
+let stopOnlineClip: (() => void) | null = null;
+
+/**
  * The phone's installed voices, asked for once (asking on every tap took up to a second on some phones).
  * An empty or failed answer is asked again next time.
  */
@@ -324,6 +379,7 @@ function playClip(uri: string, rate = 1): Promise<void> {
           finish();
         };
         audio.play().catch(finish);
+        markSpeechSent();
         setTimeout(finish, 6000);
         return;
       } catch {
@@ -333,6 +389,7 @@ function playClip(uri: string, rate = 1): Promise<void> {
     }
 
     const player = createAudioPlayer(uri);
+    currentNativeClip = player;
     try {
       if (rate !== 1) (player as unknown as { setPlaybackRate?: (r: number) => void }).setPlaybackRate?.(rate);
     } catch {
@@ -341,6 +398,7 @@ function playClip(uri: string, rate = 1): Promise<void> {
     const sub = player.addListener("playbackStatusUpdate", (s: AudioStatus) => {
       if (s.didJustFinish) {
         sub?.remove?.();
+        if (currentNativeClip === player) currentNativeClip = null;
         try {
           player.remove();
         } catch {
@@ -351,6 +409,7 @@ function playClip(uri: string, rate = 1): Promise<void> {
     });
     try {
       player.play();
+      markSpeechSent();
     } catch {
       finish();
     }
@@ -404,6 +463,7 @@ function playNativeClipChecked(uri: string, rate = 1): Promise<boolean> {
     const done = (ok: boolean) => {
       if (settled) return;
       settled = true;
+      if (stopOnlineClip === stopMe) stopOnlineClip = null;
       clearTimeout(startTimer);
       clearTimeout(endTimer);
       sub?.remove?.();
@@ -416,8 +476,11 @@ function playNativeClipChecked(uri: string, rate = 1): Promise<boolean> {
     };
     const startTimer = setTimeout(() => {
       if (!started) done(false);
-    }, 4000);
+    }, 1500);
     const endTimer = setTimeout(() => done(started), 10000);
+    // a newer tap stops this voice at once, so quick taps never talk over each other
+    const stopMe = () => done(true);
+    stopOnlineClip = stopMe;
     try {
       player = createAudioPlayer({
         uri,
@@ -433,6 +496,7 @@ function playNativeClipChecked(uri: string, rate = 1): Promise<boolean> {
         if (s.didJustFinish) done(true);
       });
       player.play();
+      markSpeechSent();
     } catch {
       done(false);
     }
@@ -450,6 +514,7 @@ export function preloadTTS(text: string, langCode: "ar" | "ur" | "de" | "fr" | "
     const origin = typeof window !== "undefined" && window.location?.origin ? window.location.origin : "http://localhost:8081";
     const proxyUrl = `${origin}/api/tts?q=${encodeURIComponent(cleanText)}&tl=${onlineVoiceFor(cleanText, langCode)}`;
     const audio = new Audio(proxyUrl);
+    audio.preload = "auto"; // start loading now, not on the tap
     ttsAudioInstanceCache.set(cacheKey, audio);
   } catch {
     /* ignore */
@@ -528,6 +593,7 @@ export function playOnlineTTS(text: string, langCode: "ar" | "ur" | "de" | "fr" 
           audio.onerror = fail;
           try {
             audio.play().catch(fail);
+            markSpeechSent();
           } catch {
             fail();
           }
@@ -540,9 +606,10 @@ export function playOnlineTTS(text: string, langCode: "ar" | "ur" | "de" | "fr" 
       // and report a failure so the caller falls back to the phone's own Arabic voice.
       // Fetch it the way the localhost proxy does (browser headers + Referer, which Google needs),
       // keep it in the phone's cache (instant and offline next time), then play the local file.
-      downloadNativeTts(cleanText, langCode, directUrl)
+      // a slow or missing internet must not leave the word silent: after 2.5 s the phone's own voice speaks it
+      const slow = new Promise<null>((r) => setTimeout(() => r(null), 2500));
+      Promise.race([downloadNativeTts(cleanText, langCode, directUrl), slow])
         .then((localUri) => (localUri ? playNativeClipChecked(localUri, ttsPlaybackRate) : false))
-        .then((ok) => (ok ? true : playNativeClipChecked(directUrl, ttsPlaybackRate)))
         .then(resolve)
         .catch(() => resolve(false));
     } catch {
@@ -760,10 +827,22 @@ export function warmUpSpeech(lang: LanguageCode): void {
   if (Platform.OS === "web") return;
   void phoneVoices();
   try {
-    Speech.speak(" ", { language: lang, volume: 0 });
+    speakAfterStop(" ", { language: lang, volume: 0 });
   } catch {
     /* only a head start */
   }
+}
+
+/** Loads one sentence of the online voice ahead of time, so playOnlineTTS finds it ready (no download on the spot). */
+export async function prefetchOnlineVoice(text: string, langCode: "ar" | "ur"): Promise<void> {
+  const clean = (text || "").trim();
+  if (!clean) return;
+  if (Platform.OS === "web") {
+    preloadTTS(clean, langCode);
+    return;
+  }
+  const url = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(clean)}&tl=${onlineVoiceFor(clean, langCode)}&client=gtx`;
+  await downloadNativeTts(clean, langCode, url);
 }
 
 /**
@@ -771,7 +850,19 @@ export function warmUpSpeech(lang: LanguageCode): void {
  * Downloading the words on screen ahead of time makes the tap instant (and works offline later).
  */
 export async function prefetchWordVoices(texts: string[], lang: LanguageCode): Promise<void> {
-  if (Platform.OS === "web" || (lang !== "ar-SA" && lang !== "ur-PK")) return;
+  if (lang !== "ar-SA" && lang !== "ur-PK") return;
+  if (Platform.OS === "web") {
+    // the browser: words its own voices cannot say are loaded ahead from the online voice
+    const webVoices = typeof window !== "undefined" && window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
+    for (const text of texts.slice(0, 60)) {
+      const { textToSpeak, speechLang } = prepareSpeech(text, lang);
+      const prefix = speechLang.split("-")[0].toLowerCase();
+      if (!textToSpeak || (prefix !== "ar" && prefix !== "ur")) continue;
+      if (webVoices.some((v) => (v.lang || "").toLowerCase().startsWith(prefix))) continue;
+      preloadTTS(textToSpeak.trim(), prefix as "ar" | "ur");
+    }
+    return;
+  }
   const voices = await phoneVoices();
   for (const text of texts.slice(0, 60)) {
     const { textToSpeak, speechLang, preferredVoice } = prepareSpeech(text, lang);
@@ -849,7 +940,7 @@ async function speakWord(
 
     return new Promise((resolve) => {
       try {
-        Speech.speak(textToSpeak, {
+        speakAfterStop(textToSpeak, {
           language: speechLang,
           voice: chosenVoice,
           rate: finalRate,
@@ -876,7 +967,7 @@ async function speakWord(
     const timer = setTimeout(finish, Math.max(5000, textToSpeak.length * 150 / finalRate + 3000));
 
     try {
-      Speech.speak(textToSpeak, {
+      speakAfterStop(textToSpeak, {
         language: speechLang,
         voice: chosenVoice,
         rate: finalRate,
@@ -937,11 +1028,24 @@ async function playWordAudio(
   voiceType: import("../types").VoiceType,
   useWholePhrase: boolean
 ): Promise<void> {
-  if (word.audioUri && word.useTextToSpeech !== true) {
+  const playbackId = sentencePlaybackId;
+  if (word.audioUri && word.useTextToSpeech !== true && (await clipIsOnThisPhone(word.audioUri))) {
+    if (playbackId !== sentencePlaybackId) return; // a newer word was tapped meanwhile
     await playClip(word.audioUri);
   } else {
     const textToSpeak = (useWholePhrase && word.phrase) ? word.phrase : word.label;
     await speakWord(textToSpeak, lang, rate, voiceType, word.emoji);
+  }
+}
+
+/** A recorded clip made on another phone (or deleted) is not here: then the word is spoken instead of silence. */
+async function clipIsOnThisPhone(uri: string): Promise<boolean> {
+  if (Platform.OS === "web" || !/^file:/i.test(uri)) return true;
+  try {
+    const info = await FileSystem.getInfoAsync(uri);
+    return info.exists && ((info as { size?: number }).size ?? 1) > 0;
+  } catch {
+    return false;
   }
 }
 
@@ -953,10 +1057,16 @@ export function stopSentence(): void {
 
 function stopCurrentSpeech(): void {
   cancelOnlineWebSpeech?.();
-  try {
-    Speech.stop();
-  } catch {
-    /* ignore */
+  stopOnlineClip?.();
+  void stopPhoneSpeech();
+  if (currentNativeClip) {
+    try {
+      currentNativeClip.pause();
+      currentNativeClip.remove();
+    } catch {
+      /* ignore */
+    }
+    currentNativeClip = null;
   }
   if (Platform.OS === "web" && currentPlayingWebAudio) {
     try {
@@ -1009,9 +1119,9 @@ export function previewClip(uri: string): Promise<void> {
  * that the child needs attention, independent of the sentence building flow.
  */
 export async function playAttentionChime(): Promise<void> {
-  Speech.stop();
+  void stopPhoneSpeech();
   try {
-    Speech.speak("Attention please", {
+    speakAfterStop("Attention please", {
       language: "en-US",
       pitch: 1.4,
       rate: 1.15,

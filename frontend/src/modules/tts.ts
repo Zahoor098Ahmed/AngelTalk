@@ -2,7 +2,7 @@ import * as Speech from "expo-speech";
 import type { LanguageCode, VoiceType } from "../types";
 import { wordLabel, canonicalWordEn } from "./i18n";
 import { arabicPausalSpeech, isSaudiVoice } from "./saudiArabic";
-import { phoneVoices } from "./audio";
+import { phoneVoices, speakAfterStop, stopPhoneSpeech } from "./audio";
 
 export interface VoiceProfile {
   pitch: number;
@@ -19,7 +19,7 @@ export const VOICE_PROFILES: Record<VoiceType, VoiceProfile> = {
 };
 
 import { Platform } from "react-native";
-import { isPakistaniUrduVoice, isUsEnglishVoice, stopSentence, playOnlineTTS, setSpeechSpeed } from "./audio";
+import { isPakistaniUrduVoice, isUsEnglishVoice, stopSentence, playOnlineTTS, setSpeechSpeed, warmUpSpeech, prefetchOnlineVoice } from "./audio";
 import { loadSettings } from "./storage";
 
 let currentTtsWebAudio: any = null;
@@ -44,49 +44,8 @@ export async function speak(
     const profile = VOICE_PROFILES[voiceType] || VOICE_PROFILES.boy;
     const finalRate = Math.max(0.5, Math.min(1.5, rate * profile.rateMultiplier));
 
-    let textToSpeak = text.trim();
-    if (lang === "ar-SA" && !/[\u0600-\u06FF]/.test(textToSpeak)) {
-      textToSpeak = wordLabel(textToSpeak, "ar-SA") || textToSpeak;
-    } else if (lang === "ur-PK" && !/[\u0600-\u06FF]/.test(textToSpeak)) {
-      textToSpeak = wordLabel(textToSpeak, "ur-PK") || textToSpeak;
-    } else if (lang === "en-US" && /[\u0600-\u06FF]/.test(textToSpeak)) {
-      textToSpeak = canonicalWordEn(textToSpeak) || textToSpeak;
-    }
-
-    const hasArabicScript = /[\u0600-\u06FF]/.test(textToSpeak);
-    const speechLang = lang === "ur-PK" ? "ur-PK" : lang === "ar-SA" || hasArabicScript ? "ar-SA" : "en-US";
-    if (speechLang === "ar-SA") textToSpeak = arabicPausalSpeech(textToSpeak);
-    const preferredVoice = speechLang === "ar-SA"
-      ? isSaudiVoice
-      : speechLang === "ur-PK" ? isPakistaniUrduVoice : isUsEnglishVoice;
-
-    let nativeVoiceFound = false;
-    let chosenVoice: string | undefined;
-    if (typeof window !== "undefined" && window.speechSynthesis) {
-      try {
-        const voices = window.speechSynthesis.getVoices();
-        if (voices && voices.length > 0) {
-          const match = voices.find((v) => preferredVoice?.(v.lang)) ?? voices.find((v) => {
-            const l = (v.lang || "").toLowerCase();
-            if (speechLang === "ar-SA") return l.startsWith("ar");
-            if (speechLang === "ur-PK") return l === "ur" || l.startsWith("ur-") || l.startsWith("ur_");
-            return l.startsWith("en");
-          });
-          if (match) {
-            nativeVoiceFound = true;
-            chosenVoice = match.voiceURI || match.name;
-          }
-        }
-      } catch {
-        /* ignore */
-      }
-    }
-
-    if (preferredVoice && Platform.OS !== "web") {
-      const voices = await phoneVoices();
-      chosenVoice = voices.find((voice) => preferredVoice(voice.language))?.identifier;
-      nativeVoiceFound = Boolean(chosenVoice);
-    }
+    const { textToSpeak, speechLang } = speechTextFor(text, lang);
+    const { nativeVoiceFound, chosenVoice } = await voiceFor(speechLang);
 
     // If speaking Arabic or Urdu and no native system voice is installed:
     // Play authentic Google TTS audio stream in Arabic/Urdu
@@ -96,7 +55,7 @@ export async function speak(
       return;
     }
 
-    Speech.speak(textToSpeak, {
+    speakAfterStop(textToSpeak, {
       language: speechLang,
       voice: chosenVoice,
       rate: speechLang === "ur-PK" ? Math.max(0.5, Math.min(1.5, rate)) : finalRate,
@@ -112,12 +71,77 @@ export async function speak(
   }
 }
 
-export function stopSpeech(): void {
-  try {
-    Speech.stop();
-  } catch {
-    /* ignore */
+/** The words the voice really says, and in which language. */
+function speechTextFor(text: string, lang: LanguageCode | string): { textToSpeak: string; speechLang: "ar-SA" | "ur-PK" | "en-US" } {
+  let textToSpeak = text.trim();
+  if (lang === "ar-SA" && !/[\u0600-\u06FF]/.test(textToSpeak)) {
+    textToSpeak = wordLabel(textToSpeak, "ar-SA") || textToSpeak;
+  } else if (lang === "ur-PK" && !/[\u0600-\u06FF]/.test(textToSpeak)) {
+    textToSpeak = wordLabel(textToSpeak, "ur-PK") || textToSpeak;
+  } else if (lang === "en-US" && /[\u0600-\u06FF]/.test(textToSpeak)) {
+    textToSpeak = canonicalWordEn(textToSpeak) || textToSpeak;
   }
+  const hasArabicScript = /[\u0600-\u06FF]/.test(textToSpeak);
+  const speechLang = lang === "ur-PK" ? "ur-PK" : lang === "ar-SA" || hasArabicScript ? "ar-SA" : "en-US";
+  if (speechLang === "ar-SA") textToSpeak = arabicPausalSpeech(textToSpeak);
+  return { textToSpeak, speechLang };
+}
+
+/** The installed voice for this language, if the phone / browser has one. */
+async function voiceFor(speechLang: "ar-SA" | "ur-PK" | "en-US"): Promise<{ nativeVoiceFound: boolean; chosenVoice?: string }> {
+  const preferredVoice = speechLang === "ar-SA"
+    ? isSaudiVoice
+    : speechLang === "ur-PK" ? isPakistaniUrduVoice : isUsEnglishVoice;
+  let nativeVoiceFound = false;
+  let chosenVoice: string | undefined;
+  if (typeof window !== "undefined" && window.speechSynthesis) {
+    try {
+      const voices = window.speechSynthesis.getVoices();
+      if (voices && voices.length > 0) {
+        const match = voices.find((v) => preferredVoice?.(v.lang)) ?? voices.find((v) => {
+          const l = (v.lang || "").toLowerCase();
+          if (speechLang === "ar-SA") return l.startsWith("ar");
+          if (speechLang === "ur-PK") return l === "ur" || l.startsWith("ur-") || l.startsWith("ur_");
+          return l.startsWith("en");
+        });
+        if (match) {
+          nativeVoiceFound = true;
+          chosenVoice = match.voiceURI || match.name;
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  if (preferredVoice && Platform.OS !== "web") {
+    const voices = await phoneVoices();
+    chosenVoice = voices.find((voice) => preferredVoice(voice.language))?.identifier;
+    nativeVoiceFound = Boolean(chosenVoice);
+  }
+  return { nativeVoiceFound, chosenVoice };
+}
+
+/**
+ * Gets greetings ("Hello, Ali!") ready before they are needed: the phone's voice is woken up,
+ * and Arabic / Urdu greetings the phone cannot say itself are downloaded, so they play the moment a child is found.
+ */
+export async function prepareGreetings(texts: string[], lang: LanguageCode): Promise<void> {
+  try {
+    warmUpSpeech(lang);
+    for (const text of texts.slice(0, 30)) {
+      if (!text?.trim()) continue;
+      const { textToSpeak, speechLang } = speechTextFor(text, lang);
+      if (speechLang === "en-US") continue;
+      const { nativeVoiceFound } = await voiceFor(speechLang);
+      if (!nativeVoiceFound) await prefetchOnlineVoice(textToSpeak, speechLang === "ar-SA" ? "ar" : "ur");
+    }
+  } catch {
+    /* only a head start */
+  }
+}
+
+export function stopSpeech(): void {
+  void stopPhoneSpeech();
   stopSentence();
   if (Platform.OS === "web" && currentTtsWebAudio) {
     try {

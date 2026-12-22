@@ -2,7 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { CustomWord, LanguageCode } from "../types";
 import { canonicalWordEn, wordLabel } from "./i18n";
 import { getPictogramUrl } from "./aacPictograms";
-import { listCategories } from "./customCategories";
+import { listCategories, subscribeCategories } from "./customCategories";
 
 /**
  * Next-word suggestions for the sentence strip (like a keyboard's predictive
@@ -144,8 +144,23 @@ export function predictPhrases(sentenceLabels: string[], max = 4): string[][] {
   return out;
 }
 
+/**
+ * Built once and kept until the board changes: building it walks every word on the board (thousands),
+ * and doing that several times on each tap made long sentences slow to speak.
+ */
+let boardIndexCache: Map<string, CustomWord> | null = null;
+subscribeCategories(() => {
+  boardIndexCache = null;
+});
+
 /** Every visible board word, keyed by its English form (first one wins). */
 function boardIndex(): Map<string, CustomWord> {
+  if (boardIndexCache && boardIndexCache.size > 0) return boardIndexCache;
+  boardIndexCache = buildBoardIndex();
+  return boardIndexCache;
+}
+
+function buildBoardIndex(): Map<string, CustomWord> {
   const index = new Map<string, CustomWord>();
   for (const c of listCategories()) {
     if (c.hidden) continue;

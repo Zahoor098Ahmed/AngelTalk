@@ -1,5 +1,5 @@
 import { boardPictureOptions, warmBoardCategory } from "../modules/boardPictureLoading";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from "react";
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { View, Pressable, StyleSheet, ScrollView, Image, I18nManager, Alert, Modal, useWindowDimensions, Platform } from "react-native";
 import Text from "../components/AppText";
 import TextInput from "../components/AppTextInput";
@@ -24,7 +24,7 @@ import {
   recordWordUseByWordId,
   subscribeCategories,
 } from "../modules/customCategories";
-import { playWord, playSentence, stopSentence, preloadTTS, prefetchWordVoices, warmUpSpeech, type SpokenWord } from "../modules/audio";
+import { playWord, playSentence, stopSentence, preloadTTS, prefetchWordVoices, warmUpSpeech, whenSpeechSent, type SpokenWord } from "../modules/audio";
 import { dictUrl } from "../modules/imageLibrary";
 import { getPictogramUrl, pictureFixFor } from "../modules/aacPictograms";
 import UNIQUE_PICTURES from "../modules/uniquePictures";
@@ -942,9 +942,11 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
   }, [currentId, ready, tick, lang]);
 
   // Predictive next-word tiles under the sentence strip ("I" -> want, need, like…)
+  // worked out at low priority: the next tap (and its voice) never waits for these rows
+  const laterSentence = useDeferredValue(sentence);
   const suggestions: CustomWord[] = useMemo(
-    () => (ready && sentence.length > 0 && !typed.trim() ? suggestionTiles(predictNext(sentence.map((c) => c.label)), lang) : []),
-    [ready, sentence, typed, lang, tick],
+    () => (ready && laterSentence.length > 0 && !typed.trim() ? suggestionTiles(predictNext(laterSentence.map((c) => c.label)), lang) : []),
+    [ready, laterSentence, typed, lang, tick],
   );
   // Words matching what the child is typing ("co" -> come, cookie…)
   const searchHits: CustomWord[] = useMemo(
@@ -954,14 +956,16 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
   // Google-style whole-phrase suggestions ("I want" -> to eat, more please…)
   const phraseRows: CustomWord[][] = useMemo(
     () =>
-      ready && sentence.length > 0 && !typed.trim()
-        ? predictPhrases(sentence.map((c) => c.label)).map((ph) => suggestionTiles(ph, lang))
+      ready && laterSentence.length > 0 && !typed.trim()
+        ? predictPhrases(laterSentence.map((c) => c.label)).map((ph) => suggestionTiles(ph, lang))
         : [],
-    [ready, sentence, typed, lang, tick],
+    [ready, laterSentence, typed, lang, tick],
   );
 
   const bottomTabs = useMemo(() => (ready ? bottomTabCategories(lang) : []), [ready, tick, lang]);
 
+  const gridActions = useRef<{ pressWordTile: (w: CustomWord) => void; openFolder: (id: string) => void }>({ pressWordTile: () => {}, openFolder: () => {} });
+  const gridCache = useRef<{ deps: unknown[]; el: React.ReactNode } | null>(null);
   const lastTapRef = useRef<{ id: string; time: number }>({ id: "", time: 0 });
   // the tap that opens a folder must not also land on the tile drawn under the finger
   const navigatedAtRef = useRef(0);
@@ -1006,13 +1010,14 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
       isPhraseMode
     );
     tapFeedback();
-    // counting the tap waits until the voice is on its way
-    setTimeout(() => {
-      recordWordUsage(child.id, w.label);
-      recordWordUseByWordId(w.id);
-    }, 0);
-    // Always add tapped word once to sentence strip at the top
-    setSentence((prev) => [...prev, toChip(w, prev.length)]);
+    // the sound is handed to the phone first; only then the screen is redrawn and the tap counted
+    void whenSpeechSent().then(() => {
+      setSentence((prev) => [...prev, toChip(w, prev.length)]);
+      setTimeout(() => {
+        recordWordUsage(child.id, w.label);
+        recordWordUseByWordId(w.id);
+      }, 0);
+    });
   }
 
   function toChip(w: CustomWord, idx: number): Chip {
@@ -1156,6 +1161,263 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
   // (a tile never grows wider than its cell: word tiles take width 100% with no aspectRatio)
   const tileSize = { width: `${100 / cols}%` as const };
   const title = current ? wordLabel(current.name, lang) : t("talk", lang);
+
+  /** a word tile was pressed (verbs / nouns with forms open their popup, other words speak) */
+  function pressWordTile(w: CustomWord) {
+    const verbKey = verbKeyOf(w);
+    if (justNavigated()) return;
+    if (verbKey) {
+      const rows = formRowsFor(verbKey);
+      if (rows.length === 1) return tapVerbForm(verbKey, rows[0].text, rows[0].tile);
+      selectFeedback();
+      setVerbOpen(verbKey);
+      return;
+    }
+    const nRows = nounRowsFor(w);
+    if (nRows.length > 1) {
+      selectFeedback();
+      setNounOpen(w);
+    } else if (nRows.length === 1) tapNounForm(w, nRows[0].key, nRows[0].text);
+    else tapWord(w);
+  }
+  gridActions.current = { pressWordTile, openFolder };
+
+  // The tiles are drawn again only when something they show changes. Adding a word to the sentence
+  // used to redraw every tile of the folder (hundreds in big folders), which held the next word's voice back.
+  const gridDeps: unknown[] = [
+    ready, folders, shownWords, words.length, cols, lang, boardMode, bilingual, visibleForms, visibleNounForms,
+    isNounCategory, verbGroups, isActionsCategory, tabletRowH, tabletBoard, tileW, cardPicSize, wordLabelRoom,
+    naturalTileH, folderTileH, folderPanelH, folderPicSize, folderLabelH, folderLabelFont, folderLabelLine,
+    labelBase, tabletFolderFont, pictureOptions, width, tick,
+  ];
+  const cachedGrid = gridCache.current;
+  let boardGrid: React.ReactNode;
+  if (cachedGrid && cachedGrid.deps.length === gridDeps.length && gridDeps.every((d, i) => Object.is(d, cachedGrid.deps[i]))) {
+    boardGrid = cachedGrid.el;
+  } else {
+    boardGrid = !ready ? null : (
+        <>
+          {folders.map((f) => {
+            const c = f.color ?? colors.forest;
+            const childCount = f.words?.length || 0;
+            return (
+              <View key={f.id} style={[styles.cell, tileSize]}>
+                <Pressable
+                  onPressIn={() => warmBoardCategory(f)}
+                  onPress={() => gridActions.current.openFolder(f.id)}
+                  style={({ pressed }) => [
+                    styles.tile,
+                    styles.folderTile,
+                    { borderColor: c, backgroundColor: c + "08", aspectRatio: undefined, height: folderTileH },
+                    pressed && styles.tilePressed,
+                  ]}
+                >
+                  {categoryPictureFor(f).uri && !categoryPictureFor(f).text ? (
+                    // the picture is the folder's background, edge to edge, exactly like a Home card
+                    (() => {
+                      // German / French / Spanish Numerals: the plain 1-2-3 blocks of "Numerals", without the
+                      // "eins" / "un" / "uno" bubble that ran into the count pill
+                      const bubbleFolder = /^(german|french|spanish) numerals$/i.test(folderEnglishName(f).trim());
+                      const plainNumerals = bubbleFolder
+                        ? folders.find((x) => folderEnglishName(x).trim().toLowerCase() === "numerals")
+                        : undefined;
+                      const uri = (plainNumerals && categoryPictureFor(plainNumerals).uri) || categoryPictureFor(f).uri!;
+                      return (
+                        <Image
+                          source={{ uri }}
+                          style={{ position: "absolute", top: 0, left: 0, right: 0, height: folderPanelH }}
+                          resizeMode="cover"
+                          fadeDuration={0}
+                        />
+                      );
+                    })()
+                  ) : null}
+                  <View style={styles.folderTopTab}>
+                    <View style={[styles.folderTabPill, { backgroundColor: c }]}>
+                      <Ionicons name="folder-open" size={13} color="#ffffff" />
+                    </View>
+                    {childCount > 0 && (
+                      <View style={[styles.folderCountPill, { borderColor: c + "40" }]}>
+                        <Text style={[styles.folderCountText, width < 560 && { fontSize: 12 }, { color: c }]}>
+                          {childCount}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                  <View style={[styles.folderBody, { backgroundColor: categoryPictureFor(f).uri && !categoryPictureFor(f).text ? "transparent" : c + "10" }]}>
+                    {verbFolderLetter(f) && !categoryPictureFor(f).uri ? (
+                      <View style={[styles.letterBadge, { width: folderPicSize, height: folderPicSize, borderRadius: folderPicSize * 0.24, borderColor: c }]}>
+                        <Text style={[styles.letterBadgeText, { color: c, fontSize: Math.round(folderPicSize * 0.66) }]}>
+                          {verbFolderLetter(f)}
+                        </Text>
+                      </View>
+                    ) : categoryPictureFor(f).text ? (
+                      <View style={[styles.letterBadge, { width: folderPicSize, height: folderPicSize, borderRadius: folderPicSize * 0.24, borderColor: c }]}>
+                        <Text style={[styles.letterBadgeText, { color: c, fontSize: Math.round(folderPicSize * 0.36) }]}>
+                          {categoryPictureFor(f).text}
+                        </Text>
+                      </View>
+                    ) : categoryPictureFor(f).uri ? (
+                      // like the Home cards: the picture fills the folder's width
+                      // drawn as the folder's background above; nothing more here
+                      null
+                    ) : (
+                      <Text style={[styles.folderIcon, { fontSize: Math.round(folderPicSize * 0.7) }]}>{f.icon ?? "📁"}</Text>
+                    )}
+                  </View>
+                  <View style={[styles.folderLabelBar, { backgroundColor: c, height: folderLabelH, justifyContent: "center" }]}>
+                    <Text
+                      style={[styles.folderLabelText, { fontSize: fitLabelSize(wordLabel(f.name, lang), tileW, folderLabelFont), lineHeight: folderLabelLine }]}
+                      numberOfLines={2}
+                    >
+                      {wordLabel(f.name, lang)}
+                    </Text>
+                  </View>
+                </Pressable>
+              </View>
+            );
+          })}
+          {shownWords.map((w) => {
+            const verbKey = verbKeyOf(w);
+            let vTag = isActionsCategory && !verbKey ? (w.verbFormTag || detectVerbForm(w.label)) : null;
+            if (vTag) {
+              const enLbl = (canonicalWordEn(w.label) || w.label).toLowerCase().trim();
+              const vf = getVerbForms(enLbl);
+              if (vf && vf.base.toLowerCase() === enLbl) {
+                // Base verbs ending in "ing" (sing, bring, ring) are always 1st form
+                vTag = "1st";
+              } else if (vTag === "1st" && isContinuousForm(enLbl)) {
+                vTag = "4th";
+              }
+            }
+            return (
+              <View key={w.id} style={[styles.cell, tileSize]}>
+                <Pressable
+                  onPress={() => gridActions.current.pressWordTile(w)}
+                  style={({ pressed }) => [
+                    styles.tile,
+                    styles.wordTile,
+                    // fixed width + no aspectRatio: minHeight must never widen the tile past its cell
+                    tabletRowH && tabletRowH < Math.max(naturalTileH, cardPicSize + wordLabelRoom)
+                      ? { width: "100%", aspectRatio: undefined, height: tabletRowH }
+                      : tabletBoard
+                        ? { width: "100%", aspectRatio: undefined, height: Math.max(naturalTileH, cardPicSize + wordLabelRoom) }
+                        : { width: "100%", aspectRatio: undefined, minHeight: Math.max(tileW / 0.95, cardPicSize + wordLabelRoom) },
+                    pressed && styles.tilePressed,
+                  ]}
+                >
+                  {((verbKey && visibleForms.size > 1) || (!verbKey && nounRowsFor(w).length > 1)) && (
+                    <View style={[styles.verbFormBadge, styles.verbFormBadge1st, styles.verbFormsPill]}>
+                      <Ionicons name="layers" size={11} color="#047857" />
+                      <Text style={[styles.verbFormBadgeText, styles.verbFormBadgeText1st]}>
+                        {lang === "ar-SA" ? "التصريفات" : lang === "ur-PK" ? "فارمز" : "Forms"}
+                      </Text>
+                    </View>
+                  )}
+                  {/* Verb Form Badge (1st Form, 2nd Form, 3rd Form, 4th Form) */}
+                  {vTag && (
+                    <View
+                      style={[
+                        styles.verbFormBadge,
+                        vTag === "1st" && styles.verbFormBadge1st,
+                        vTag === "2nd" && styles.verbFormBadge2nd,
+                        vTag === "3rd" && styles.verbFormBadge3rd,
+                        vTag === "4th" && styles.verbFormBadge4th,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.verbFormBadgeText,
+                          vTag === "1st" && styles.verbFormBadgeText1st,
+                          vTag === "2nd" && styles.verbFormBadgeText2nd,
+                          vTag === "3rd" && styles.verbFormBadgeText3rd,
+                          vTag === "4th" && styles.verbFormBadgeText4th,
+                        ]}
+                      >
+                        {verbFormBadgeTitle(vTag, lang)}
+                      </Text>
+                    </View>
+                  )}
+                  {boardMode === "phrase" && w.phrase && w.phrase !== w.label && (
+                    <View style={styles.phraseBadge}>
+                      <Ionicons name="chatbubble-ellipses" size={10} color="#0284c7" />
+                    </View>
+                  )}
+                  <View style={styles.wordBody}>
+                    <CardPic
+                      label={w.label}
+                      imageUri={w.imageUri}
+                      {...pictureOptions}
+                      pictureFolder={w.isCustom ? undefined : pictureOptions.pictureFolder}
+                      pictureWord={w.verbForms?.base || w.seedLabel || w.label}
+                      emoji={w.emoji}
+                      size={cardPicSize}
+                    />
+                  </View>
+                  <View style={styles.wordLabelBar}>
+                    {(() => {
+                      const shownLabel = wordLabel(
+                        verbKey && !visibleForms.has("1st")
+                          ? formRowsFor(verbKey)[0]?.text ?? w.label
+                          : !verbKey && !visibleNounForms.has("one") && nounRowsFor(w).length
+                            ? nounRowsFor(w)[0].text
+                            : w.label,
+                        lang,
+                      );
+                      return (
+                        // tablets (fixed row height): the name stays on one line, smaller if needed, so the picture is never pushed out
+                        (() => {
+                          const split = tabletRowH ? splitBracketLabel(shownLabel) : null;
+                          if (split) {
+                            // tablets: "٢ - اثنان" on top, "(2 - Two)" smaller below, never mixed on one broken line
+                            return (
+                              <View style={{ alignItems: "center" }}>
+                                <Text style={[styles.wordLabelText, { fontSize: tabletFolderFont }]} numberOfLines={1}>
+                                  {split[0]}
+                                </Text>
+                                <Text style={[styles.wordLabelText, { fontSize: Math.round(tabletFolderFont * 0.8), color: "#475569", fontWeight: "700" }]} numberOfLines={1}>
+                                  {split[1]}
+                                </Text>
+                              </View>
+                            );
+                          }
+                          return (
+                            <Text
+                              style={[styles.wordLabelText, { fontSize: tabletRowH ? tabletFolderFont : fitLabelSize(shownLabel, tileW, labelBase, 2) }]}
+                              numberOfLines={tabletRowH ? 1 : undefined}
+                            >
+                              {shownLabel}
+                            </Text>
+                          );
+                        })()
+                      );
+                    })()}
+                    {bilingual && (() => {
+                      // Settings > Bilingual cards: the word in the other language underneath
+                      const shown = verbKey && !visibleForms.has("1st") ? formRowsFor(verbKey)[0]?.text ?? w.label : w.label;
+                      const main = wordLabel(shown, lang);
+                      const other = lang === "ar-SA" ? canonicalWordEn(shown) : wordLabel(shown, "ar-SA");
+                      return other && other.toLowerCase() !== main.toLowerCase() ? (
+                        <Text style={styles.wordLabelSecond}>
+                          {other}
+                        </Text>
+                      ) : null;
+                    })()}
+                  </View>
+                </Pressable>
+              </View>
+            );
+          })}
+          {folders.length === 0 && words.length === 0 && (
+            <View style={{ width: "100%", alignItems: "center", gap: 10, paddingVertical: 12 }}>
+              <Mascot mood="thinking" size={70} animate={false} />
+              <Text style={styles.emptyBoard}>{t("emptyFolder", lang)}</Text>
+            </View>
+          )}
+        </>
+    );
+    gridCache.current = { deps: gridDeps, el: boardGrid };
+  }
 
   return (
     <View style={styles.container}>
@@ -1433,245 +1695,7 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
               </View>
             )}
           </SuggestionsPanel>
-          {!ready ? null : (
-            <>
-              {folders.map((f) => {
-                const c = f.color ?? colors.forest;
-                const childCount = f.words?.length || 0;
-                return (
-                  <View key={f.id} style={[styles.cell, tileSize]}>
-                    <Pressable
-                      onPressIn={() => warmBoardCategory(f)}
-                      onPress={() => openFolder(f.id)}
-                      style={({ pressed }) => [
-                        styles.tile,
-                        styles.folderTile,
-                        { borderColor: c, backgroundColor: c + "08", aspectRatio: undefined, height: folderTileH },
-                        pressed && styles.tilePressed,
-                      ]}
-                    >
-                      {categoryPictureFor(f).uri && !categoryPictureFor(f).text ? (
-                        // the picture is the folder's background, edge to edge, exactly like a Home card
-                        (() => {
-                          // German / French / Spanish Numerals: the plain 1-2-3 blocks of "Numerals", without the
-                          // "eins" / "un" / "uno" bubble that ran into the count pill
-                          const bubbleFolder = /^(german|french|spanish) numerals$/i.test(folderEnglishName(f).trim());
-                          const plainNumerals = bubbleFolder
-                            ? folders.find((x) => folderEnglishName(x).trim().toLowerCase() === "numerals")
-                            : undefined;
-                          const uri = (plainNumerals && categoryPictureFor(plainNumerals).uri) || categoryPictureFor(f).uri!;
-                          return (
-                            <Image
-                              source={{ uri }}
-                              style={{ position: "absolute", top: 0, left: 0, right: 0, height: folderPanelH }}
-                              resizeMode="cover"
-                              fadeDuration={0}
-                            />
-                          );
-                        })()
-                      ) : null}
-                      <View style={styles.folderTopTab}>
-                        <View style={[styles.folderTabPill, { backgroundColor: c }]}>
-                          <Ionicons name="folder-open" size={13} color="#ffffff" />
-                        </View>
-                        {childCount > 0 && (
-                          <View style={[styles.folderCountPill, { borderColor: c + "40" }]}>
-                            <Text style={[styles.folderCountText, width < 560 && { fontSize: 12 }, { color: c }]}>
-                              {childCount}
-                            </Text>
-                          </View>
-                        )}
-                      </View>
-                      <View style={[styles.folderBody, { backgroundColor: categoryPictureFor(f).uri && !categoryPictureFor(f).text ? "transparent" : c + "10" }]}>
-                        {verbFolderLetter(f) && !categoryPictureFor(f).uri ? (
-                          <View style={[styles.letterBadge, { width: folderPicSize, height: folderPicSize, borderRadius: folderPicSize * 0.24, borderColor: c }]}>
-                            <Text style={[styles.letterBadgeText, { color: c, fontSize: Math.round(folderPicSize * 0.66) }]}>
-                              {verbFolderLetter(f)}
-                            </Text>
-                          </View>
-                        ) : categoryPictureFor(f).text ? (
-                          <View style={[styles.letterBadge, { width: folderPicSize, height: folderPicSize, borderRadius: folderPicSize * 0.24, borderColor: c }]}>
-                            <Text style={[styles.letterBadgeText, { color: c, fontSize: Math.round(folderPicSize * 0.36) }]}>
-                              {categoryPictureFor(f).text}
-                            </Text>
-                          </View>
-                        ) : categoryPictureFor(f).uri ? (
-                          // like the Home cards: the picture fills the folder's width
-                          // drawn as the folder's background above; nothing more here
-                          null
-                        ) : (
-                          <Text style={[styles.folderIcon, { fontSize: Math.round(folderPicSize * 0.7) }]}>{f.icon ?? "📁"}</Text>
-                        )}
-                      </View>
-                      <View style={[styles.folderLabelBar, { backgroundColor: c, height: folderLabelH, justifyContent: "center" }]}>
-                        <Text
-                          style={[styles.folderLabelText, { fontSize: fitLabelSize(wordLabel(f.name, lang), tileW, folderLabelFont), lineHeight: folderLabelLine }]}
-                          numberOfLines={2}
-                        >
-                          {wordLabel(f.name, lang)}
-                        </Text>
-                      </View>
-                    </Pressable>
-                  </View>
-                );
-              })}
-
-              {shownWords.map((w) => {
-                const verbKey = verbKeyOf(w);
-                let vTag = isActionsCategory && !verbKey ? (w.verbFormTag || detectVerbForm(w.label)) : null;
-                if (vTag) {
-                  const enLbl = (canonicalWordEn(w.label) || w.label).toLowerCase().trim();
-                  const vf = getVerbForms(enLbl);
-                  if (vf && vf.base.toLowerCase() === enLbl) {
-                    // Base verbs ending in "ing" (sing, bring, ring) are always 1st form
-                    vTag = "1st";
-                  } else if (vTag === "1st" && isContinuousForm(enLbl)) {
-                    vTag = "4th";
-                  }
-                }
-                return (
-                  <View key={w.id} style={[styles.cell, tileSize]}>
-                    <Pressable
-                      onPress={() => {
-                        if (justNavigated()) return;
-                        if (verbKey) {
-                          const rows = formRowsFor(verbKey);
-                          if (rows.length === 1) return tapVerbForm(verbKey, rows[0].text, rows[0].tile);
-                          selectFeedback();
-                          setVerbOpen(verbKey);
-                          return;
-                        }
-                        const nRows = nounRowsFor(w);
-                        if (nRows.length > 1) {
-                          selectFeedback();
-                          setNounOpen(w);
-                        } else if (nRows.length === 1) tapNounForm(w, nRows[0].key, nRows[0].text);
-                        else tapWord(w);
-                      }}
-                      style={({ pressed }) => [
-                        styles.tile,
-                        styles.wordTile,
-                        // fixed width + no aspectRatio: minHeight must never widen the tile past its cell
-                        tabletRowH && tabletRowH < Math.max(naturalTileH, cardPicSize + wordLabelRoom)
-                          ? { width: "100%", aspectRatio: undefined, height: tabletRowH }
-                          : tabletBoard
-                            ? { width: "100%", aspectRatio: undefined, height: Math.max(naturalTileH, cardPicSize + wordLabelRoom) }
-                            : { width: "100%", aspectRatio: undefined, minHeight: Math.max(tileW / 0.95, cardPicSize + wordLabelRoom) },
-                        pressed && styles.tilePressed,
-                      ]}
-                    >
-                      {((verbKey && visibleForms.size > 1) || (!verbKey && nounRowsFor(w).length > 1)) && (
-                        <View style={[styles.verbFormBadge, styles.verbFormBadge1st, styles.verbFormsPill]}>
-                          <Ionicons name="layers" size={11} color="#047857" />
-                          <Text style={[styles.verbFormBadgeText, styles.verbFormBadgeText1st]}>
-                            {lang === "ar-SA" ? "التصريفات" : lang === "ur-PK" ? "فارمز" : "Forms"}
-                          </Text>
-                        </View>
-                      )}
-                      {/* Verb Form Badge (1st Form, 2nd Form, 3rd Form, 4th Form) */}
-                      {vTag && (
-                        <View
-                          style={[
-                            styles.verbFormBadge,
-                            vTag === "1st" && styles.verbFormBadge1st,
-                            vTag === "2nd" && styles.verbFormBadge2nd,
-                            vTag === "3rd" && styles.verbFormBadge3rd,
-                            vTag === "4th" && styles.verbFormBadge4th,
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.verbFormBadgeText,
-                              vTag === "1st" && styles.verbFormBadgeText1st,
-                              vTag === "2nd" && styles.verbFormBadgeText2nd,
-                              vTag === "3rd" && styles.verbFormBadgeText3rd,
-                              vTag === "4th" && styles.verbFormBadgeText4th,
-                            ]}
-                          >
-                            {verbFormBadgeTitle(vTag, lang)}
-                          </Text>
-                        </View>
-                      )}
-
-                      {boardMode === "phrase" && w.phrase && w.phrase !== w.label && (
-                        <View style={styles.phraseBadge}>
-                          <Ionicons name="chatbubble-ellipses" size={10} color="#0284c7" />
-                        </View>
-                      )}
-                      <View style={styles.wordBody}>
-                        <CardPic
-                          label={w.label}
-                          imageUri={w.imageUri}
-                          {...pictureOptions}
-                          pictureFolder={w.isCustom ? undefined : pictureOptions.pictureFolder}
-                          pictureWord={w.verbForms?.base || w.seedLabel || w.label}
-                          emoji={w.emoji}
-                          size={cardPicSize}
-                        />
-                      </View>
-                      <View style={styles.wordLabelBar}>
-                        {(() => {
-                          const shownLabel = wordLabel(
-                            verbKey && !visibleForms.has("1st")
-                              ? formRowsFor(verbKey)[0]?.text ?? w.label
-                              : !verbKey && !visibleNounForms.has("one") && nounRowsFor(w).length
-                                ? nounRowsFor(w)[0].text
-                                : w.label,
-                            lang,
-                          );
-                          return (
-                            // tablets (fixed row height): the name stays on one line, smaller if needed, so the picture is never pushed out
-                            (() => {
-                              const split = tabletRowH ? splitBracketLabel(shownLabel) : null;
-                              if (split) {
-                                // tablets: "٢ - اثنان" on top, "(2 - Two)" smaller below, never mixed on one broken line
-                                return (
-                                  <View style={{ alignItems: "center" }}>
-                                    <Text style={[styles.wordLabelText, { fontSize: tabletFolderFont }]} numberOfLines={1}>
-                                      {split[0]}
-                                    </Text>
-                                    <Text style={[styles.wordLabelText, { fontSize: Math.round(tabletFolderFont * 0.8), color: "#475569", fontWeight: "700" }]} numberOfLines={1}>
-                                      {split[1]}
-                                    </Text>
-                                  </View>
-                                );
-                              }
-                              return (
-                                <Text
-                                  style={[styles.wordLabelText, { fontSize: tabletRowH ? tabletFolderFont : fitLabelSize(shownLabel, tileW, labelBase, 2) }]}
-                                  numberOfLines={tabletRowH ? 1 : undefined}
-                                >
-                                  {shownLabel}
-                                </Text>
-                              );
-                            })()
-                          );
-                        })()}
-                        {bilingual && (() => {
-                          // Settings > Bilingual cards: the word in the other language underneath
-                          const shown = verbKey && !visibleForms.has("1st") ? formRowsFor(verbKey)[0]?.text ?? w.label : w.label;
-                          const main = wordLabel(shown, lang);
-                          const other = lang === "ar-SA" ? canonicalWordEn(shown) : wordLabel(shown, "ar-SA");
-                          return other && other.toLowerCase() !== main.toLowerCase() ? (
-                            <Text style={styles.wordLabelSecond}>
-                              {other}
-                            </Text>
-                          ) : null;
-                        })()}
-                      </View>
-                    </Pressable>
-                  </View>
-                );
-              })}
-
-              {folders.length === 0 && words.length === 0 && (
-                <View style={{ width: "100%", alignItems: "center", gap: 10, paddingVertical: 12 }}>
-                  <Mascot mood="thinking" size={70} animate={false} />
-                  <Text style={styles.emptyBoard}>{t("emptyFolder", lang)}</Text>
-                </View>
-              )}
-            </>
-          )}
+          {boardGrid}
         </ScrollView>
       </SafeAreaView>
 

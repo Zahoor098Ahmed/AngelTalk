@@ -9,7 +9,7 @@ import { loadChildren, deleteChild, updateChild } from "../modules/storage";
 import { describeFace, ensureFaceAI, hasFaceProfile, learnFace, matchFace, LEARN_DISTANCE } from "../modules/faceAI";
 import { useSettings } from "../context/SettingsContext";
 import { t } from "../modules/i18n";
-import { speak } from "../modules/tts";
+import { prepareGreetings, speak } from "../modules/tts";
 import Mascot from "../components/Mascot";
 import BigButton from "../components/BigButton";
 import { colors, radius, radiusSm } from "../theme";
@@ -56,7 +56,15 @@ export default function FaceScanScreen({ onMatch, onNoMatch, onParentArea, onAdm
   const scanAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    setChildrenList(loadChildren());
+    const kids = loadChildren();
+    setChildrenList(kids);
+    // the welcome ("Hello, Ali!") is made ready while the camera starts, so it plays the moment the child is found
+    if (settings.soundEnabled) {
+      void prepareGreetings(
+        [...kids.map((c) => `${t("hello", lang)}, ${c.name}!`), t("noMatch", lang), t("scanning", lang)],
+        lang,
+      );
+    }
   }, []);
 
   useEffect(() => {
