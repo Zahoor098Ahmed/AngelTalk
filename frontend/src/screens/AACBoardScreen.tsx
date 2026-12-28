@@ -1,4 +1,4 @@
-import { boardPictureOptions, warmBoardCategory } from "../modules/boardPictureLoading";
+import { boardPictureOptions, resolveBoardWordPictureUri, warmBoardCategory } from "../modules/boardPictureLoading";
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { View, Pressable, StyleSheet, ScrollView, Image, I18nManager, Alert, Modal, useWindowDimensions, Platform } from "react-native";
 import Text from "../components/AppText";
@@ -29,7 +29,7 @@ import { dictUrl } from "../modules/imageLibrary";
 import { getPictogramUrl, pictureFixFor } from "../modules/aacPictograms";
 import UNIQUE_PICTURES from "../modules/uniquePictures";
 import { recordWordUsage, recordSentencePlayed, recordCorrectionUsed } from "../modules/storage";
-import { ensurePredictionLoaded, learnSentence, predictNext, predictPhrases, searchWords, suggestionTiles, tileForText } from "../modules/wordPrediction";
+import { ensurePredictionLoaded, learnSentence, predictNext, predictPhrases, searchCategories, searchWords, suggestionTiles, tileForText, type CategorySearchHit } from "../modules/wordPrediction";
 import { tapFeedback, selectFeedback } from "../modules/haptics";
 import { t, wordLabel, canonicalWordEn } from "../modules/i18n";
 import LangBadge from "../components/LangBadge";
@@ -39,6 +39,7 @@ import AddByVoiceScreen from "./AddByVoiceScreen";
 import { colors } from "../theme";
 import { getVerbForms, detectVerbForm, isContinuousForm, generateAllVerbForms, sFormOf, type VerbForms } from "../modules/verbForms";
 import SmartImage from "../components/SmartImage";
+import { formatSentenceChipLabel, getStoredSentence, storeSentence } from "../modules/sentenceStore";
 import { zoomedBoardColumns } from "../modules/boardZoom";
 import MONTH_PICTURE_DATA from "../modules/monthPictures.json";
 
@@ -59,6 +60,7 @@ interface Chip extends SpokenWord {
   id: string;
   emoji: string;
   imageUri?: string;
+  isCustom?: boolean;
 }
 
 /** Formats a sequence of AAC words from multiple categories into a natural English daily routine sentence */
@@ -610,16 +612,30 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
   const [measuredGridH, setMeasuredGridH] = useState(0);
   const gridW = measuredGridW > 0 ? measuredGridW : width;
 
+  function pathForCategoryId(id: string): string[] {
+    const ids: string[] = [];
+    let cur = getCategory(id);
+    const guard = new Set<string>();
+    while (cur && !guard.has(cur.id)) {
+      guard.add(cur.id);
+      ids.unshift(cur.id);
+      cur = cur.parentCategoryId ? getCategory(cur.parentCategoryId) : undefined;
+    }
+    return ids.length ? ids : [id];
+  }
+
   const [ready, setReady] = useState(areCategoriesLoaded);
   const [path, setPath] = useState<string[]>(() => {
-    if (initialCategoryId && (!ready || getCategory(initialCategoryId))) return [initialCategoryId];
+    if (initialCategoryId && (!ready || getCategory(initialCategoryId))) return ready ? pathForCategoryId(initialCategoryId) : [initialCategoryId];
     const categoryId = ready ? bottomTabCategories(lang)[0]?.id : undefined;
     return categoryId ? [categoryId] : [];
   });
   useEffect(() => {
-    if (initialCategoryId && getCategory(initialCategoryId)) setPath([initialCategoryId]);
-  }, [initialCategoryId]);
-  const [sentence, setSentence] = useState<Chip[]>([]);
+    if (initialCategoryId && getCategory(initialCategoryId)) setPath(pathForCategoryId(initialCategoryId));
+  }, [initialCategoryId, ready]);
+  const [sentence, setSentence] = useState<Chip[]>(() => getStoredSentence<Chip>());
+  // the words stay in the bar when going Home and back; only the trash button or a chip's X removes them
+  useEffect(() => { storeSentence(sentence); }, [sentence]);
   const [typed, setTyped] = useState(""); // word the child is typing in the sentence box
   const [tick, setTick] = useState(0); // re-read after edits elsewhere
   const [voiceOpen, setVoiceOpen] = useState(false);
@@ -637,7 +653,7 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
       const tabs = bottomTabCategories(lang);
       const firstTab = tabs[0];
       // a category picked on the Home screen wins over the default
-      if (initialCategoryId && getCategory(initialCategoryId)) setPath([initialCategoryId]);
+      if (initialCategoryId && getCategory(initialCategoryId)) setPath(pathForCategoryId(initialCategoryId));
       else if (firstTab?.id) setPath([firstTab.id]);
     });
     return () => { active = false; };
@@ -948,6 +964,19 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
     () => (ready && laterSentence.length > 0 && !typed.trim() ? suggestionTiles(predictNext(laterSentence.map((c) => c.label)), lang) : []),
     [ready, laterSentence, typed, lang, tick],
   );
+  // Categories and sub-categories matching what the child is typing ("food" -> Food and Drinks, "fruit" -> Fruits)
+  const categorySearchHits: CategorySearchHit[] = useMemo(
+    () => (ready && typed.trim() ? searchCategories(typed, lang) : []),
+    [ready, typed, lang, tick],
+  );
+  const mainCategorySearchHits = useMemo(
+    () => categorySearchHits.filter((h) => !h.parentName),
+    [categorySearchHits],
+  );
+  const subCategorySearchHits = useMemo(
+    () => categorySearchHits.filter((h) => !!h.parentName),
+    [categorySearchHits],
+  );
   // Words matching what the child is typing ("co" -> come, cookie…)
   const searchHits: CustomWord[] = useMemo(
     () => (ready && typed.trim() ? searchWords(typed, lang) : []),
@@ -1034,7 +1063,8 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
       label: cleanChipLabel,
       phrase: rawText,
       emoji: w.emoji,
-      imageUri: w.imageUri || getPictogramUrl(canonicalWordEn(rawText)) || undefined,
+      imageUri: resolveBoardWordPictureUri(w, current) || w.imageUri || getPictogramUrl(canonicalWordEn(rawText)) || undefined,
+      isCustom: w.isCustom,
       audioUri: w.audioUri,
       useTextToSpeech: w.useTextToSpeech,
     };
@@ -1071,6 +1101,13 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
 
   function pickSearchHit(w: CustomWord) {
     tapWord(w);
+    setTyped("");
+  }
+
+  function pickCategorySearchHit(hit: CategorySearchHit) {
+    navigatedAtRef.current = Date.now();
+    selectFeedback();
+    setPath(hit.path);
     setTyped("");
   }
 
@@ -1347,6 +1384,7 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
                     <CardPic
                       label={w.label}
                       imageUri={w.imageUri}
+                      exact={Boolean(w.isCustom && w.imageUri)}
                       {...pictureOptions}
                       pictureFolder={w.isCustom ? undefined : pictureOptions.pictureFolder}
                       pictureWord={w.verbForms?.base || w.seedLabel || w.label}
@@ -1478,10 +1516,10 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
                 sentence.map((c, idx) => (
                   <View key={c.id} style={[styles.miniCard, width < 560 && { width: 78, height: 90 }, tabletBoard && (shortTablet ? { width: 60, height: 62, marginRight: 6 } : { width: 72, height: 78, marginRight: 8 })]}>
                     <View style={styles.miniCardMedia}>
-                      <CardPic label={c.label} imageUri={c.imageUri} emoji={c.emoji} size={width < 560 ? 54 : shortTablet ? 36 : tabletBoard ? 48 : 76} />
+                      <CardPic label={c.label} imageUri={c.imageUri} exact={Boolean(c.isCustom && c.imageUri)} emoji={c.emoji} size={width < 560 ? 54 : shortTablet ? 36 : tabletBoard ? 48 : 76} />
                     </View>
                     <Text style={[styles.miniCardText, (width < 560 || tabletBoard) && { fontSize: 11.5 }]} numberOfLines={1}>
-                      {wordLabel(c.label, lang)}
+                      {formatSentenceChipLabel(wordLabel(c.label, lang), idx)}
                     </Text>
                     <Pressable
                       onPress={() => removeChipAt(idx)}
@@ -1502,9 +1540,6 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
                 value={typed}
                 onChangeText={onTypeChange}
                 onSubmitEditing={submitTyped}
-                onKeyPress={(e) => {
-                  if (e.nativeEvent.key === "Backspace" && typed === "") undoLastChip();
-                }}
                 placeholder={lang === "ar-SA" ? "اكتب كلمة أو ابحث…" : lang === "ur-PK" ? "لفظ لکھیں یا تلاش کریں…" : "Type or search a word…"}
                 placeholderTextColor={colors.textLight}
                 style={[styles.typeInput, width < 560 && { fontSize: 14 }]}
@@ -1592,6 +1627,105 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
           </View>
         )}
 
+        {/* Live search results: pinned right below the search bar (always visible & clickable, even when scrolled inside a sub-category) */}
+        {(mainCategorySearchHits.length > 0 || subCategorySearchHits.length > 0 || searchHits.length > 0) && (
+          <View style={styles.searchResultsBox}>
+            {mainCategorySearchHits.length > 0 && (
+              <View style={[styles.suggestWrap, { marginHorizontal: 0 }]}>
+                <View style={styles.suggestHeader}>
+                  <Ionicons name="folder-open" size={17} color={colors.forest} />
+                  <Text style={styles.suggestHeaderText}>
+                    {lang === "ar-SA" ? "الفئات" : lang === "ur-PK" ? "کیٹیگریز" : "Categories"}
+                  </Text>
+                </View>
+                <View style={styles.searchResultGrid}>
+                  {mainCategorySearchHits.map((hit) => (
+                    <Pressable
+                      key={hit.category.id}
+                      onPress={() => pickCategorySearchHit(hit)}
+                      style={({ pressed }) => [styles.tile, styles.wordTile, styles.suggestTile, { borderColor: hit.category.color || colors.forest }, pressed && styles.tilePressed]}
+                      accessibilityRole="button"
+                      accessibilityLabel={hit.name}
+                    >
+                      <View style={styles.wordBody}>
+                        <CardPic label={hit.category.name} imageUri={hit.imageUri} exact emoji={hit.category.icon || "📁"} size={80} />
+                      </View>
+                      <View style={styles.wordLabelBar}>
+                        <Text style={styles.wordLabelText} numberOfLines={1}>
+                          {hit.name}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            )}
+
+            {subCategorySearchHits.length > 0 && (
+              <View style={[styles.suggestWrap, { marginHorizontal: 0 }]}>
+                <View style={styles.suggestHeader}>
+                  <Ionicons name="albums" size={17} color={colors.forest} />
+                  <Text style={styles.suggestHeaderText}>
+                    {lang === "ar-SA" ? "الفئات الفرعية" : lang === "ur-PK" ? "ذیلی کیٹیگریز" : "Sub-categories"}
+                  </Text>
+                </View>
+                <View style={styles.searchResultGrid}>
+                  {subCategorySearchHits.map((hit) => (
+                    <Pressable
+                      key={hit.category.id}
+                      onPress={() => pickCategorySearchHit(hit)}
+                      style={({ pressed }) => [styles.tile, styles.wordTile, styles.suggestTile, { borderColor: hit.category.color || colors.forest }, pressed && styles.tilePressed]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${hit.name} (${hit.parentName})`}
+                    >
+                      <View style={styles.wordBody}>
+                        <CardPic label={hit.category.name} imageUri={hit.imageUri} exact emoji={hit.category.icon || "📁"} size={80} />
+                      </View>
+                      <View style={styles.wordLabelBar}>
+                        <Text style={styles.wordLabelText} numberOfLines={1}>
+                          {hit.name}
+                        </Text>
+                        <Text style={{ fontSize: 10, color: colors.textLight, fontWeight: "600" }} numberOfLines={1}>
+                          {hit.parentName}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            )}
+
+            {searchHits.length > 0 && (
+              <View style={[styles.suggestWrap, { marginHorizontal: 0, marginBottom: 0 }]}>
+                <View style={styles.suggestHeader}>
+                  <Ionicons name="search" size={17} color={colors.forest} />
+                  <Text style={styles.suggestHeaderText}>{lang === "ar-SA" ? "كلمات" : lang === "ur-PK" ? "الفاظ" : "Words"}</Text>
+                </View>
+                <View style={styles.searchResultGrid}>
+                  {searchHits.map((w) => (
+                    <Pressable
+                      key={w.id}
+                      onPress={() => pickSearchHit(w)}
+                      style={({ pressed }) => [styles.tile, styles.wordTile, styles.suggestTile, pressed && styles.tilePressed]}
+                      accessibilityRole="button"
+                      accessibilityLabel={wordLabel(w.label, lang)}
+                    >
+                      <View style={styles.wordBody}>
+                        <CardPic label={w.label} imageUri={w.imageUri} exact={Boolean(w.isCustom && w.imageUri)} emoji={w.emoji} size={86} />
+                      </View>
+                      <View style={styles.wordLabelBar}>
+                        <Text style={styles.wordLabelText} numberOfLines={1}>
+                          {wordLabel(w.label, lang)}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            )}
+          </View>
+        )}
+
         {/* Main Grid: Responsive AAC cards */}
         <ScrollView
           ref={gridScrollRef}
@@ -1608,38 +1742,11 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
           showsVerticalScrollIndicator
           keyboardShouldPersistTaps="handled"
         >
+
           <SuggestionsPanel
             label={lang === "ar-SA" ? "اقتراحات" : lang === "ur-PK" ? "تجاویز" : "Suggestions"}
-            hasSuggestions={searchHits.length > 0 || phraseRows.length > 0 || suggestions.length > 0}
+            hasSuggestions={phraseRows.length > 0 || suggestions.length > 0}
           >
-            {/* Search results for the word being typed */}
-            {searchHits.length > 0 && (
-              <View style={styles.suggestWrap}>
-                <View style={styles.suggestHeader}>
-                  <Ionicons name="search" size={17} color={colors.forest} />
-                  <Text style={styles.suggestHeaderText}>{lang === "ar-SA" ? "كلمات" : lang === "ur-PK" ? "الفاظ" : "Words"}</Text>
-                </View>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.suggestScroll}>
-                  {searchHits.map((w) => (
-                    <Pressable
-                      key={w.id}
-                      onPress={() => pickSearchHit(w)}
-                      style={({ pressed }) => [styles.tile, styles.wordTile, styles.suggestTile, pressed && styles.tilePressed]}
-                      accessibilityLabel={wordLabel(w.label, lang)}
-                    >
-                      <View style={styles.wordBody}>
-                        <CardPic label={w.label} imageUri={w.imageUri} emoji={w.emoji} size={86} />
-                      </View>
-                      <View style={styles.wordLabelBar}>
-                        <Text style={styles.wordLabelText} numberOfLines={1}>
-                          {wordLabel(w.label, lang)}
-                        </Text>
-                      </View>
-                    </Pressable>
-                  ))}
-                </ScrollView>
-              </View>
-            )}
 
             {/* Google-style phrase suggestions: the sentence so far + what could come next, all as boxes */}
             {phraseRows.length > 0 && (
@@ -1653,7 +1760,7 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.phraseRowInner}>
                       {row.map((w) => (
                         <View key={w.id} style={styles.phraseBox}>
-                          <CardPic label={w.label} imageUri={w.imageUri} emoji={w.emoji} size={52} />
+                          <CardPic label={w.label} imageUri={w.imageUri} exact={Boolean(w.isCustom && w.imageUri)} emoji={w.emoji} size={52} />
                           <Text style={styles.phraseBoxText} numberOfLines={1}>
                             {wordLabel(w.label, lang)}
                           </Text>
@@ -1682,7 +1789,7 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
                       accessibilityLabel={wordLabel(w.label, lang)}
                     >
                       <View style={styles.wordBody}>
-                        <CardPic label={w.label} imageUri={w.imageUri} emoji={w.emoji} size={86} />
+                        <CardPic label={w.label} imageUri={w.imageUri} exact={Boolean(w.isCustom && w.imageUri)} emoji={w.emoji} size={86} />
                       </View>
                       <View style={styles.wordLabelBar}>
                         <Text style={styles.wordLabelText} numberOfLines={1}>
@@ -1768,6 +1875,7 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
                         <CardPic
                           label={pic.label}
                           imageUri={pic.imageUri || base.imageUri}
+                          exact={Boolean((pic.isCustom && pic.imageUri) || (base.isCustom && base.imageUri))}
                           pictureFolder={base.isCustom ? undefined : folderName}
                           pictureWord={base.verbForms?.base || base.seedLabel || base.label}
                           emoji={pic.emoji}
@@ -1849,6 +1957,7 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
                         {...pictureOptions}
                         label={nounOpen.label}
                         imageUri={nounOpen.imageUri}
+                        exact={Boolean(nounOpen.isCustom && nounOpen.imageUri)}
                         pictureFolder={nounOpen.isCustom ? undefined : pictureOptions.pictureFolder}
                         pictureWord={nounOpen.verbForms?.base || nounOpen.seedLabel || nounOpen.label}
                         emoji={nounOpen.emoji}
@@ -1868,79 +1977,6 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
           </Pressable>
         </Pressable>
       </Modal>
-
-      {/* Category Navigation Bar (Tools, Emotion, Attributes, Sentences, Schools, Sports, Hygiene, Music) */}
-      {/* sits above the phone's own gesture / button bar */}
-      <View style={[styles.bottomBar, { paddingBottom: Math.max(6, insets.bottom) }]}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.bottomRow}
-        >
-          {bottomTabs.map((bt) => {
-            const active = currentId === bt.id;
-            const stripCat = bt.id ? getCategory(bt.id) : undefined;
-            // the same name colour as on Home (the parent's pick, else the category's own)
-            const nameColor = (bt.id && settings.categoryNameColors?.[bt.id]) || stripCat?.color || bt.color || colors.textDark;
-            return (
-              <Pressable
-                key={bt.name}
-                onPressIn={() => warmBoardCategory(stripCat)}
-                onPress={() => openBottomTab(bt.id)}
-                style={[styles.bottomTab, width < 560 && { width: 80 }, tabletBoard && styles.bottomTabTablet, active && { backgroundColor: nameColor + "14" }]}
-                disabled={!bt.id}
-              >
-                {(() => {
-                  const tabPic = stripCat ? categoryPictureFor(stripCat).uri : undefined;
-                  const iconSize = width < 560 ? 46 : tabletBoard ? 32 : 58; // tablets: a slim chip (icon beside the name) leaves room for the words
-                  return (
-                    <View
-                      style={[
-                        styles.bottomTabIcon,
-                        { width: iconSize, height: iconSize, borderRadius: iconSize * 0.28 },
-                        active && { borderWidth: 2, borderColor: nameColor },
-                      ]}
-                    >
-                      {tabPic ? (
-                        // the picture's own pastel panel fills the rounded icon: no white frame
-                        <Image source={{ uri: tabPic }} style={{ width: "100%", height: "100%" }} resizeMode="cover" fadeDuration={0} />
-                      ) : (
-                        <Text style={{ fontSize: Math.round(iconSize * 0.55) }}>{bt.icon || "📁"}</Text>
-                      )}
-                    </View>
-                  );
-                })()}
-                <Text
-                  style={[
-                    styles.bottomTabLabel,
-                    tabletBoard
-                      ? { fontSize: 13.5, lineHeight: 17 }
-                      : (() => {
-                      // whole name on up to two lines, never "Alphabets a..."
-                      const tabW = width < 560 ? 80 : 100;
-                      const fs = fitLabelSize(wordLabel(bt.name, lang), tabW + 6, width < 560 || tabletBoard ? 11.5 : 13, 2);
-                      return { fontSize: fs, lineHeight: Math.round(fs * 1.2), minHeight: Math.round(fs * 1.2) * 2 }; // grows with the app text size, never cuts the 2nd line
-                    })(),
-                    { color: nameColor, fontWeight: active ? "900" : "700" },
-                    !bt.id && { color: colors.textLight },
-                  ]}
-                  numberOfLines={tabletBoard ? 1 : 2}
-                >
-                  {wordLabel(bt.name, lang)}
-                </Text>
-                {active && (
-                  <View
-                    style={[
-                      styles.activeIndicator,
-                      { backgroundColor: nameColor },
-                    ]}
-                  />
-                )}
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      </View>
 
       {/* Main navigation TabBar */}
       <TabBar active={tab} onChange={onTabChange} labels={labels} />
@@ -2071,6 +2107,23 @@ const styles = StyleSheet.create({
   },
 
   // Next-word suggestion row
+  searchResultsBox: {
+    marginHorizontal: 14,
+    marginBottom: 6,
+    padding: 10,
+    backgroundColor: "#ffffff",
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: "#e2e8f0",
+    zIndex: 50,
+    elevation: 6,
+  },
+  searchResultGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 8,
+  },
   suggestWrap: {
     marginHorizontal: 10,
     marginBottom: 6,

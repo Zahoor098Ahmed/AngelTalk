@@ -39,6 +39,7 @@ import { startListening, stopListening, isListening } from "../modules/voice";
 import VoiceMicStatus from "../components/VoiceMicStatus";
 import { parseVoiceCategoryCommand, parseVoicePlan, summarizeVoicePlan, mergeVoicePlan, cleanVoiceSpeechName, getCategoryIconForName, getCategoryColorForName, type ParsedVoiceResult, type VoicePlan, type VoicePlanShelf } from "../modules/voiceCategories";
 import SmartImage from "../components/SmartImage";
+import { resolveBoardWordPictureUri } from "../modules/boardPictureLoading";
 
 const PASTEL_PALETTE = [
   "#D5E8DF", // mint
@@ -1878,7 +1879,7 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                           {categoryPictureFor(cat).uri ? (
                             <SmartImage
                               source={{ uri: categoryPictureFor(cat).uri }}
-                              style={{ width: 30, height: 30, borderRadius: 6, marginRight: 6 }}
+                              style={{ width: 30, height: 30, borderRadius: 6, marginRight: 6, resizeMode: "contain", backgroundColor: "#FFFFFF" }}
                             />
                           ) : (
                             <Text style={styles.shelfIcon}>{cat.icon || "📁"}</Text>
@@ -1946,6 +1947,8 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                         <View style={styles.sidebarSubCatList}>
                           {subCats.map((sc) => {
                             const isSubActive = selectedSubCatId === sc.id;
+                            const subLetter = verbFolderLetter(sc);
+                            const subPicUri = !subLetter ? categoryPictureFor(sc).uri : undefined;
                             return (
                               <Pressable
                                 key={sc.id}
@@ -1958,7 +1961,14 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                               >
                                 <View style={styles.sidebarSubCatLeft}>
                                   <Text style={[styles.sidebarSubCatIndent, sc.parentCategoryId !== currentShelf?.id && { marginLeft: 16 }]}>↳</Text>
-                                  <Text style={[styles.sidebarSubCatIcon, verbFolderLetter(sc) ? { fontWeight: "900", color: "#235E50" } : null]}>{verbFolderLetter(sc) ?? (sc.icon || "📁")}</Text>
+                                  {subPicUri ? (
+                                    <SmartImage
+                                      source={{ uri: subPicUri }}
+                                      style={{ width: 24, height: 24, borderRadius: 5, marginRight: 6, resizeMode: "contain", backgroundColor: "#FFFFFF" }}
+                                    />
+                                  ) : (
+                                    <Text style={[styles.sidebarSubCatIcon, subLetter ? { fontWeight: "900", color: "#235E50" } : null]}>{subLetter ?? (sc.icon || "📁")}</Text>
+                                  )}
                                   <Text
                                     style={[
                                       styles.sidebarSubCatName,
@@ -2175,6 +2185,7 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                 ) : (
                   displayWords.map((w) => {
                     const sym = getWordSymbol(w.label, w.emoji);
+                    const wordPicUri = resolveBoardWordPictureUri(w, activeCategory || currentShelf);
                     return (
                       <View
                         key={w.id}
@@ -2187,17 +2198,17 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                                 type: "tableWord",
                                 wordId: w.id,
                                 label: w.label,
-                                currentUri: w.imageUri,
+                                currentUri: wordPicUri,
                               });
                             }}
-                            style={[styles.wordBadgeIcon, { backgroundColor: sym.bg, overflow: "hidden" }]}
+                            style={[styles.wordBadgeIcon, { backgroundColor: wordPicUri ? "#FFFFFF" : sym.bg, overflow: "hidden" }]}
                             accessibilityLabel={`Change picture for ${w.label}`}
                             hitSlop={4}
                           >
-                            {w.imageUri ? (
+                            {wordPicUri ? (
                               <SmartImage
-                                source={{ uri: w.imageUri }}
-                                style={{ width: 44, height: 44, borderRadius: 8 }}
+                                source={{ uri: wordPicUri }}
+                                style={{ width: 44, height: 44, borderRadius: 8, resizeMode: "contain" }}
                               />
                             ) : (
                               <Text style={[styles.wordBadgeIconText, { color: sym.color }]}>
@@ -2353,7 +2364,7 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                       {categoryPictureFor(cat).uri ? (
                         <SmartImage
                           source={{ uri: categoryPictureFor(cat).uri }}
-                          style={{ width: 20, height: 20, borderRadius: 4, marginRight: 4 }}
+                          style={{ width: 22, height: 22, borderRadius: 5, marginRight: 4, resizeMode: "contain", backgroundColor: "#FFFFFF" }}
                         />
                       ) : (
                         <Text style={styles.shelfIcon}>{cat.icon || "📁"}</Text>
@@ -2460,6 +2471,8 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
 
                   {subCats.map((sc) => {
                     const isSubActive = selectedSubCatId === sc.id;
+                    const subLetter = verbFolderLetter(sc);
+                    const subPicUri = !subLetter ? categoryPictureFor(sc).uri : undefined;
                     return (
                       <Pressable
                         key={sc.id}
@@ -2470,7 +2483,14 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                           sc.hidden && styles.shelfRowHidden,
                         ]}
                       >
-                        <Text style={[styles.subCatTabIcon, verbFolderLetter(sc) ? { fontWeight: "900" } : null]}>{verbFolderLetter(sc) ?? (sc.icon || "📁")}</Text>
+                        {subPicUri ? (
+                          <SmartImage
+                            source={{ uri: subPicUri }}
+                            style={{ width: 20, height: 20, borderRadius: 4, resizeMode: "contain", backgroundColor: "#FFFFFF" }}
+                          />
+                        ) : (
+                          <Text style={[styles.subCatTabIcon, subLetter ? { fontWeight: "900" } : null]}>{subLetter ?? (sc.icon || "📁")}</Text>
+                        )}
                         <Text
                           style={[
                             styles.subCatTabPillText,
@@ -2576,6 +2596,7 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
               ) : (
                 displayWords.map((w) => {
                   const sym = getWordSymbol(w.label, w.emoji);
+                  const wordPicUri = resolveBoardWordPictureUri(w, activeCategory || currentShelf);
                   return (
                     <View
                       key={w.id}
@@ -2587,17 +2608,17 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                               type: "tableWord",
                               wordId: w.id,
                               label: w.label,
-                              currentUri: w.imageUri,
+                              currentUri: wordPicUri,
                             });
                           }}
-                          style={[styles.wordBadgeIcon, { backgroundColor: sym.bg, overflow: "hidden" }]}
+                          style={[styles.wordBadgeIcon, { backgroundColor: wordPicUri ? "#FFFFFF" : sym.bg, overflow: "hidden" }]}
                           accessibilityLabel={`Change picture for ${w.label}`}
                           hitSlop={4}
                         >
-                          {w.imageUri ? (
+                          {wordPicUri ? (
                             <SmartImage
-                              source={{ uri: w.imageUri }}
-                              style={{ width: 28, height: 28, borderRadius: 6 }}
+                              source={{ uri: wordPicUri }}
+                              style={{ width: 32, height: 32, borderRadius: 6, resizeMode: "contain" }}
                             />
                           ) : (
                             <Text style={[styles.wordBadgeIconText, { color: sym.color }]}>

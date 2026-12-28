@@ -1,10 +1,58 @@
 import { Image, Platform } from "react-native";
-import type { CustomCategory } from "../types";
+import type { CustomCategory, CustomWord } from "../types";
 import { categoryPictureFor, getCategory, visibleChildCategories } from "./customCategories";
 import { canonicalWordEn } from "./i18n";
+import { getPictogramUrl, pictureFixFor } from "./aacPictograms";
+import { dictUrl } from "./imageLibrary";
 import pictures from "./uniquePictures";
 import { normalizeWordImage } from "./normalizeWordImage";
 import { softenRedNative } from "./nativeSoftenRed";
+
+const FOLDER_WORD_PICTURES = new Set(
+  Object.entries(pictures as Record<string, string>)
+    .filter(([k]) => k.includes("::") && !k.startsWith("folder::"))
+    .map(([, v]) => v)
+);
+
+/** Resolves the exact picture URI shown for a word on the Home / Talk Board. */
+export function resolveBoardWordPictureUri(
+  w: Pick<CustomWord, "label" | "imageUri" | "emoji" | "isCustom" | "seedLabel" | "verbForms">,
+  category?: CustomCategory | null
+): string | undefined {
+  const enLabel = canonicalWordEn(w.label) || w.label;
+  const options = boardPictureOptions(category);
+  const pictureFolder = w.isCustom ? undefined : options.pictureFolder;
+  const pictureWord = w.verbForms?.base || w.seedLabel || w.label;
+  const scopedPicture = pictureFolder
+    ? (pictures as Record<string, string>)[
+        `${pictureFolder.toLowerCase()}::${(canonicalWordEn(pictureWord) || pictureWord).trim().toLowerCase()}`
+      ]
+    : undefined;
+
+  const outsideParen = w.label.trim().replace(/\s*\([^)]*\)\s*$/, "").trim();
+  const leadSymbol = outsideParen.split(/\s*-\s*/)[0].trim();
+  const isLetterOrNumTile =
+    /^([a-zA-Z\u00C0-\u017F\u0621-\u064A\u0679-\u06D3]|\d{1,3}|[\u0660-\u0669\u06F0-\u06F9]{1,3}|\d{1,2}(st|nd|rd|th))$/i.test(leadSymbol) &&
+    ["🔡", "🔠", "🔤", "🔢", "🇫🇷", "🇪🇸", "🇩🇪", "🇸🇦", "🇵🇰"].includes(w.emoji || "");
+  if (isLetterOrNumTile) return undefined;
+
+  // A picture explicitly chosen/edited by the parent always wins over stock/scoped pictures.
+  if (w.isCustom && w.imageUri) return w.imageUri;
+  if (scopedPicture) return scopedPicture;
+  if (w.imageUri && FOLDER_WORD_PICTURES.has(w.imageUri)) return w.imageUri;
+  const lowerEn = enLabel.trim().toLowerCase();
+  const up = (pictures as Record<string, string>)[lowerEn];
+  if (up) return up;
+  if (pictureFixFor(enLabel) === null && !w.imageUri) return getPictogramUrl(enLabel) || undefined;
+  return (
+    w.imageUri ||
+    getPictogramUrl(enLabel) ||
+    getPictogramUrl(w.label) ||
+    dictUrl(enLabel) ||
+    dictUrl(w.label) ||
+    undefined
+  );
+}
 
 export function boardPictureOptions(current?: CustomCategory | null) {
   const folder = (current?.seedName || current?.name)?.toLowerCase();

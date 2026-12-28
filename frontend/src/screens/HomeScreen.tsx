@@ -18,6 +18,7 @@ import TabBar from "../components/TabBar";
 import { colors } from "../theme";
 import { ensureCategoriesLoaded, bottomTabCategories, getCategory, categoryPictureFor, subscribeCategories } from "../modules/customCategories";
 import Mascot from "../components/Mascot";
+import HomeSentenceBar from "../components/HomeSentenceBar";
 
 // tablets (up to 1099 wide, e.g. iPad Pro 13", Surface Pro) use the full width like an iPad mini;
 // only a laptop / desktop window is limited so the cards do not get huge
@@ -49,6 +50,57 @@ function homeNameSize(name: string, inner: number): number {
   const byLines = (inner * 3) / (Math.max(1, text.length) * 0.62);
   // bigger cards (tablets) get bigger names, up to 20
   return Math.round(Math.max(inner < 60 ? 9 : 11, Math.min(inner >= 198 ? 20 : 17, byWord, byLines)));
+}
+
+const HOME_THEME_PAIRS = [
+  { bg: "#ECE6FB", text: "#7C3AED" }, // lavender (Attributes / Computer / Music)
+  { bg: "#E4F4E7", text: "#2F855A" }, // soft green (Animals / Food & Drinks)
+  { bg: "#E2F1FD", text: "#2563EB" }, // sky blue (Body / Home)
+  { bg: "#FDF0E1", text: "#C87D20" }, // warm peach (Clothing / Office / Park)
+  { bg: "#FCE7EE", text: "#D65A6D" }, // soft pink (Emotions / Holidays / Money)
+  { bg: "#DFF3F0", text: "#0F6B5E" }, // soft teal (Calendar / Hygiene)
+];
+
+const DEFAULT_SHELF_COLORS = new Set(["#235e50", "#2f6d62", "#1a5e4b", "#d5e8df"]);
+
+function hashString(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+function themeForCategory(c: { id: string; name: string; color?: string }, fallbackIdx: number): { bg: string; text: string } {
+  const pair = HOME_THEME_PAIRS[hashString(`${c.id}:${c.name}`) % HOME_THEME_PAIRS.length] || HOME_THEME_PAIRS[fallbackIdx % HOME_THEME_PAIRS.length];
+  const raw = (c.color || "").trim();
+  // Default green/empty color -> shuffle across the Home Screen theme colors so new categories don't all look identical
+  if (!raw || DEFAULT_SHELF_COLORS.has(raw.toLowerCase())) {
+    return pair;
+  }
+  if (/^#[0-9a-f]{6}$/i.test(raw)) {
+    const r = parseInt(raw.slice(1, 3), 16);
+    const g = parseInt(raw.slice(3, 5), 16);
+    const b = parseInt(raw.slice(5, 7), 16);
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    if (lum > 195) return { bg: raw, text: pair.text };
+    return { bg: raw + "1E", text: raw };
+  }
+  return pair;
+}
+
+function isPictogramOrSymbolUri(uri: string, isCustomPic: boolean): boolean {
+  const u = uri.toLowerCase();
+  // Real photos keep their own full background
+  if (/^data:image\/jpe?g/i.test(u)) return false;
+  if (/\.(jpe?g)(\?|$)/i.test(u)) return false;
+  if (/(pixabay\.com|unsplash\.com|pexels\.com|wikimedia\.org)/i.test(u)) return false;
+  // Pictograms & vector symbols sit inside the Home Screen pastel box
+  if (/(arasaac\.org|opensymbols|globalsymbols|mulberry|sclera)/i.test(u)) return true;
+  if (/^data:image\/svg/i.test(u) || /\.svg(\?|$)/i.test(u)) return true;
+  if (isCustomPic && (/^data:image\/png/i.test(u) || /\.png(\?|$)/i.test(u))) return true;
+  return false;
 }
 
 export default function HomeScreen(props: Props) {
@@ -159,6 +211,13 @@ export default function HomeScreen(props: Props) {
           </View>
         </View>
 
+        <HomeSentenceBar
+          onOpenCategory={(catId) => {
+            if (onOpenCategory) onOpenCategory(catId);
+            else onTabChange("speak");
+          }}
+        />
+
         <ScrollView
           contentContainerStyle={[styles.body, isSmallPhone && styles.bodyCompact, isTablet && styles.bodyTablet]}
           showsVerticalScrollIndicator={false}
@@ -218,9 +277,12 @@ export default function HomeScreen(props: Props) {
               <View style={{ gap: cardGap }}>
                 {categoryRows.map((row) => (
                   <View key={row[0].cat.id} style={[styles.catRow, { gap: cardGap }]}>
-                    {row.map(({ tab, cat: c }) => {
+                    {row.map(({ tab, cat: c }, colIdx) => {
                         const pic = categoryPictureFor(c);
                         const fontSize = homeNameSize(tab.name, cardW - 2 * (cardPadding + 1));
+                        const needsPastelBg = !pic.uri || isPictogramOrSymbolUri(pic.uri, Boolean(c.pictureChosen || c.isCustom));
+                        const catTheme = themeForCategory(c, colIdx);
+                        const pastelBg = needsPastelBg ? catTheme.bg : undefined;
                         return (
                           <Pressable
                             key={c.id}
@@ -233,11 +295,16 @@ export default function HomeScreen(props: Props) {
                             style={({ pressed }) => [styles.catSlot, styles.catCard, { padding: cardPadding }, pressed && { transform: [{ scale: 0.97 }] }]}
                             accessibilityLabel={tab.name}
                           >
-                            <View style={[styles.catPicBox, !pic.uri && { backgroundColor: (c.color || colors.forest) + "18" }]}>
+                            <View
+                              style={[
+                                styles.catPicBox,
+                                needsPastelBg && { backgroundColor: pastelBg, padding: pic.uri ? 10 : 0 },
+                              ]}
+                            >
                               {pic.uri ? (
-                                <SmartImage source={{ uri: pic.uri }} style={styles.catPic} />
+                                <SmartImage source={{ uri: pic.uri }} style={styles.catPic} transparentBackground={needsPastelBg} />
                               ) : pic.text ? (
-                                <Text style={[styles.catPicText, { color: c.color || colors.forest, fontSize: pictureTextSize }]}>{pic.text}</Text>
+                                <Text style={[styles.catPicText, { color: catTheme.text, fontSize: pictureTextSize }]}>{pic.text}</Text>
                               ) : (
                                 <Text style={{ fontSize: cardW < 80 ? pictureTextSize : 34 }}>{tab.icon || "📁"}</Text>
                               )}
@@ -245,7 +312,7 @@ export default function HomeScreen(props: Props) {
                             <Text
                               style={[
                                 styles.catName,
-                                { color: settings.categoryNameColors?.[c.id] || c.color || colors.textDark },
+                                { color: settings.categoryNameColors?.[c.id] || (needsPastelBg ? catTheme.text : (c.color || colors.textDark)) },
                                 // a long single word ("Transportation") shrinks to fit its card instead of breaking
                                 { fontSize, lineHeight: Math.round(fontSize * 1.25) },
                               ]}
@@ -386,7 +453,7 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: "#efe9e1", alignItems: "center", gap: 8,
     shadowOpacity: 0, elevation: 0,
   },
-  catPicBox: { width: "100%", aspectRatio: 1.295, borderRadius: 16, alignItems: "center", justifyContent: "center" },
+  catPicBox: { width: "100%", aspectRatio: 1.295, borderRadius: 16, overflow: "hidden", alignItems: "center", justifyContent: "center" },
   catPic: { width: "100%", height: "100%", resizeMode: "contain" },
   catPicText: { fontWeight: "800" },
   catName: { fontSize: 16, lineHeight: 21, fontWeight: "800", textAlign: "center" },

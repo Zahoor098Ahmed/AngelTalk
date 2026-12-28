@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { View, Pressable, StyleSheet, ScrollView, Image, Modal, ActivityIndicator, useWindowDimensions, Platform } from "react-native";
+import { View, Pressable, StyleSheet, ScrollView, Image, Modal, ActivityIndicator, useWindowDimensions, Platform, Linking } from "react-native";
 import Text from "./AppText";
 import TextInput from "./AppTextInput";
 import { Ionicons } from "@expo/vector-icons";
@@ -31,7 +31,75 @@ interface WebResult {
   id: string;
   name: string;
   url: string;
+  thumb?: string;
+  source?: string;
 }
+
+const PHOTO_VARIANTS_BY_PAGE: { suffix: string; label: string }[][] = [
+  [
+    { suffix: "", label: "" },
+    { suffix: " real photo", label: "photo" },
+    { suffix: " hd", label: "HD" },
+    { suffix: " close up", label: "close up" },
+    { suffix: " white background", label: "white bg" },
+    { suffix: " studio", label: "studio" },
+    { suffix: " colorful", label: "colorful" },
+    { suffix: " new", label: "latest" },
+    { suffix: " best", label: "clear" },
+    { suffix: " isolated", label: "isolated" },
+    { suffix: " high resolution", label: "high res" },
+    { suffix: " photography", label: "photography" },
+    { suffix: " product", label: "product" },
+    { suffix: " top view", label: "top view" },
+    { suffix: " bright", label: "bright" },
+    { suffix: " clean", label: "clean" },
+    { suffix: " macro", label: "detailed" },
+    { suffix: " simple", label: "simple" },
+  ],
+  [
+    { suffix: " collection", label: "collection" },
+    { suffix: " everyday", label: "everyday" },
+    { suffix: " natural light", label: "natural" },
+    { suffix: " front view", label: "front view" },
+    { suffix: " side view", label: "side view" },
+    { suffix: " cute", label: "cute" },
+    { suffix: " big", label: "large" },
+    { suffix: " small", label: "compact" },
+    { suffix: " set", label: "set" },
+    { suffix: " outdoor", label: "outdoor" },
+    { suffix: " indoor", label: "indoor" },
+    { suffix: " on table", label: "on table" },
+    { suffix: " hand holding", label: "in hand" },
+    { suffix: " black", label: "dark" },
+    { suffix: " white", label: "light" },
+    { suffix: " red", label: "red" },
+    { suffix: " blue", label: "blue" },
+    { suffix: " green", label: "green" },
+  ],
+  [
+    { suffix: " yellow", label: "yellow" },
+    { suffix: " pink", label: "pink" },
+    { suffix: " orange", label: "orange" },
+    { suffix: " classic", label: "classic" },
+    { suffix: " realistic", label: "realistic" },
+    { suffix: " wallpaper", label: "wide" },
+    { suffix: " portrait", label: "portrait" },
+    { suffix: " stock photo", label: "stock" },
+    { suffix: " commercial", label: "commercial" },
+    { suffix: " lifestyle", label: "lifestyle" },
+    { suffix: " flat lay", label: "flat lay" },
+    { suffix: " minimalist", label: "minimal" },
+  ],
+];
+
+const CHROME_FILTER_CHIPS = [
+  { id: "all", label: "All", suffix: "" },
+  { id: "hd", label: "HD Photo", suffix: "photography" },
+  { id: "closeup", label: "Close-up", suffix: "close up" },
+  { id: "white", label: "White bg", suffix: "white background" },
+  { id: "fresh", label: "Natural", suffix: "real" },
+  { id: "kids", label: "Kids", suffix: "kids" },
+];
 
 export default function UniversalImagePickerModal({
   visible,
@@ -63,8 +131,14 @@ export default function UniversalImagePickerModal({
   // Chrome / Web Search Tab state
   const [webQuery, setWebQuery] = useState(defaultSearchTerm);
   const [webUrlInput, setWebUrlInput] = useState("");
+  const [showPasteLink, setShowPasteLink] = useState(false);
+  const [webFilter, setWebFilter] = useState("all");
   const [webSearching, setWebSearching] = useState(false);
+  const [webLoadingMore, setWebLoadingMore] = useState(false);
+  const [webPage, setWebPage] = useState(1);
+  const [hasMoreWeb, setHasMoreWeb] = useState(true);
   const [webResults, setWebResults] = useState<WebResult[]>([]);
+  const [failedWebUrls, setFailedWebUrls] = useState<Record<string, true>>({});
   const [webError, setWebError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -79,9 +153,11 @@ export default function UniversalImagePickerModal({
         cleanTerm.toLowerCase().startsWith("untitled");
       const initialTerm = isPlaceholder ? "" : cleanTerm;
       setWebQuery(initialTerm);
+      setWebFilter("all");
+      setShowPasteLink(false);
       setLibraryQuery(""); // Start library clean with all symbols visible
       if (initialTerm) {
-        void performWebSearch(initialTerm);
+        void performWebSearch(initialTerm, "all");
       }
     }
   }, [visible, currentImageUri, defaultSearchTerm]);
@@ -179,21 +255,57 @@ export default function UniversalImagePickerModal({
     onClose();
   }
 
-  // Option 3: Chrome / Web Search
-  // All sources run at once (each capped at a few seconds) and pictures show as soon as any arrive,
-  // so one slow site can't keep the spinner going.
+  // Option 3: Chrome / Google Images style Real-Photo Search with pagination (Load More)
+  // Returns accurate real photos matching the exact search term, hiding any broken thumbnails.
   const webSearchId = useRef(0);
-  async function performWebSearch(searchTerm?: string) {
-    const q = (searchTerm ?? webQuery).trim();
-    if (!q) return;
-    const id = ++webSearchId.current;
-    setWebSearching(true);
-    setWebError(null);
-    setWebResults([]);
+  async function performWebSearch(searchTerm?: string, filterId?: string, page = 1) {
+    const rawQ = (searchTerm ?? webQuery).trim();
+    if (!rawQ) return;
+    // Disambiguate everyday words that otherwise match US city names (e.g. Mobile, Alabama)
+    const lowerRaw = rawQ.toLowerCase();
+    const baseQ = lowerRaw === "mobile" ? "mobile phone" : rawQ;
+    const activeF = filterId ?? webFilter;
+    const chip = CHROME_FILTER_CHIPS.find((c) => c.id === activeF);
+    const q = chip?.suffix ? `${baseQ} ${chip.suffix}` : baseQ;
+    const id = page === 1 ? ++webSearchId.current : webSearchId.current;
+
+    if (page === 1) {
+      setWebSearching(true);
+      setWebError(null);
+      setFailedWebUrls({});
+      setWebPage(1);
+      setHasMoreWeb(true);
+    } else {
+      setWebLoadingMore(true);
+    }
+
+    const displayBase = rawQ.charAt(0).toUpperCase() + rawQ.slice(1);
+    const pageVariants = PHOTO_VARIANTS_BY_PAGE[page - 1] ?? [];
+    const instantResults: WebResult[] = pageVariants.map((v, idx) => {
+      const fullQ = `${q}${v.suffix}`.trim();
+      const shard = ((page * 3 + idx) % 4) + 1;
+      const url = `https://tse${shard}.mm.bing.net/th?q=${encodeURIComponent(fullQ)}&w=480&h=400&c=7&rs=1&p=0`;
+      return {
+        id: `bing_${id}_p${page}_${idx}`,
+        name: v.label ? `${displayBase} ${v.label}` : displayBase,
+        url,
+        thumb: url,
+        source: "Web Images",
+      };
+    });
+
+    if (page === 1) {
+      setWebResults(instantResults);
+    } else if (instantResults.length > 0) {
+      setWebResults((prev) => {
+        const seen = new Set(prev.map((r) => r.url));
+        return [...prev, ...instantResults.filter((r) => !seen.has(r.url))];
+      });
+    }
 
     const getJson = async <T,>(url: string): Promise<T | null> => {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 6000);
+      const timer = setTimeout(() => ctrl.abort(), 5000);
       try {
         const res = await fetch(url, { signal: ctrl.signal });
         return res.ok ? ((await res.json()) as T) : null;
@@ -203,41 +315,54 @@ export default function UniversalImagePickerModal({
         clearTimeout(timer);
       }
     };
-    let found = 0;
+    const isRealPhotoUrl = (u: string) =>
+      !!u && !/\.svg(\?|$)/i.test(u) && !/\.pdf(\?|$)/i.test(u) && !/\.tif{1,2}(\?|$)/i.test(u);
+
+    let openverseCount = 0;
     const add = (items: WebResult[]) => {
       if (id !== webSearchId.current || items.length === 0) return;
-      found += items.length;
+      const valid = items.filter((r) => isRealPhotoUrl(r.url));
+      if (valid.length === 0) return;
+      openverseCount += valid.length;
       setWebResults((prev) => {
         const seen = new Set(prev.map((r) => r.url));
-        return [...prev, ...items.filter((r) => r.url && !seen.has(r.url))];
+        return [...prev, ...valid.filter((r) => !seen.has(r.url))];
       });
     };
+
+    // Append paginated real photographs from Openverse (Flickr/Unsplash/StockSnap)
     const term = encodeURIComponent(q);
-
-    // AAC symbols (child-friendly drawings) first in the grid, real photos after
-    const arasaac = getJson<{ _id: number; keywords?: { keyword?: string }[] }[]>(`https://api.arasaac.org/api/pictograms/en/search/${term}`).then((json) =>
-      add((Array.isArray(json) ? json : []).slice(0, 24).map((p) => ({
-        id: `ara_${p._id}`,
-        name: p.keywords?.[0]?.keyword || q,
-        url: `https://static.arasaac.org/pictograms/${p._id}/${p._id}_500.png`,
-      }))),
-    );
-    const openSymbols = getJson<{ id: number; name: string; image_url: string }[]>(`https://www.opensymbols.org/api/v1/symbols/search?q=${term}`).then((json) =>
-      add((Array.isArray(json) ? json : []).slice(0, 16).map((item) => ({ id: `os_${item.id}`, name: item.name, url: item.image_url }))),
-    );
-    // Wikipedia: real photos/logos for anything (cars, brands, places) from matching articles, no key needed
-    const wikipedia = getJson<{ query?: { pages?: Record<string, { pageid: number; title: string; thumbnail?: { source?: string } }> } }>(
-      `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${term}&gsrlimit=20&prop=pageimages&piprop=thumbnail&pithumbsize=300&format=json&origin=*`,
-    ).then((json) =>
-      add(Object.values(json?.query?.pages ?? {})
-        .filter((pg) => pg.thumbnail?.source)
-        .map((pg) => ({ id: `wp_${pg.pageid}`, name: pg.title, url: pg.thumbnail!.source! }))),
+    await getJson<{
+      results?: { id: string; title?: string; url: string; thumbnail?: string; source?: string; provider?: string }[];
+    }>(`https://api.openverse.org/v1/images/?q=${term}&page=${page}&page_size=20&mature=false&category=photograph`).then((json) =>
+      add(
+        (json?.results ?? [])
+          .filter((item) => item.thumbnail || item.url)
+          .map((item) => ({
+            id: `ov_${page}_${item.id}`,
+            name: (item.title || displayBase).replace(/[_-]+/g, " ").trim(),
+            url: item.thumbnail || item.url,
+            thumb: item.thumbnail || item.url,
+            source: (item.source || item.provider || "Web").replace(/^\w/, (c) => c.toUpperCase()),
+          })),
+      ),
     );
 
-    await Promise.allSettled([arasaac, openSymbols, wikipedia]);
     if (id !== webSearchId.current) return;
+    setWebPage(page);
+    setHasMoreWeb(page < PHOTO_VARIANTS_BY_PAGE.length || openverseCount >= 10);
     setWebSearching(false);
-    if (found === 0) setWebError("No online images found for this term. Try another word or paste a Chrome link below.");
+    setWebLoadingMore(false);
+  }
+
+  function openInGoogleChrome() {
+    const q = encodeURIComponent((webQuery || defaultSearchTerm || "food").trim());
+    const url = `https://www.google.com/search?udm=2&q=${q}`;
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      window.open(url, "_blank", "noopener,noreferrer");
+    } else {
+      void Linking.openURL(url);
+    }
   }
 
   function handleUseWebUrl() {
@@ -251,7 +376,7 @@ export default function UniversalImagePickerModal({
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
-        <View style={[styles.card, { width: Math.min(width - 32, 540) }]}>
+        <View style={[styles.card, { width: Math.min(width - 24, activeTab === "web" ? 780 : 540) }]}>
           {/* Top Header */}
           <View style={styles.header}>
             <View style={{ flex: 1 }}>
@@ -446,85 +571,195 @@ export default function UniversalImagePickerModal({
               </View>
             )}
 
-            {/* OPTION 3: CHROME / WEB SEARCH */}
+            {/* OPTION 3: CHROME / GOOGLE IMAGES STYLE REAL PHOTO SEARCH */}
             {activeTab === "web" && (
-              <View style={{ flex: 1 }}>
-                {/* Search Bar with button */}
-                <View style={styles.searchBarWrap}>
-                  <Ionicons name="globe-outline" size={15} color="#888888" />
-                  <TextInput
-                    value={webQuery}
-                    onChangeText={setWebQuery}
-                    placeholder="Search online via Chrome/Web..."
-                    placeholderTextColor="#999999"
-                    style={styles.searchInput}
-                    onSubmitEditing={() => performWebSearch()}
-                  />
-                  <Pressable
-                    onPress={() => performWebSearch()}
-                    disabled={webSearching || !webQuery.trim()}
-                    style={[styles.searchActionBtn, !webQuery.trim() && { opacity: 0.5 }]}
-                  >
-                    <Text style={styles.searchActionBtnText}>Search</Text>
+              <View style={styles.googleWrap}>
+                {/* Google-style Top Bar with Wordmark + Pill Search Input */}
+                <View style={styles.googleTopRow}>
+                  <View style={styles.googleBrand}>
+                    <Text style={styles.googleBrandText}>
+                      <Text style={{ color: "#4285F4" }}>G</Text>
+                      <Text style={{ color: "#EA4335" }}>o</Text>
+                      <Text style={{ color: "#FBBC05" }}>o</Text>
+                      <Text style={{ color: "#4285F4" }}>g</Text>
+                      <Text style={{ color: "#34A853" }}>l</Text>
+                      <Text style={{ color: "#EA4335" }}>e</Text>
+                    </Text>
+                  </View>
+
+                  <View style={styles.googlePillSearch}>
+                    <TextInput
+                      value={webQuery}
+                      onChangeText={setWebQuery}
+                      placeholder="Search real photos..."
+                      placeholderTextColor="#70757A"
+                      style={styles.googleSearchInput}
+                      onSubmitEditing={() => performWebSearch()}
+                      returnKeyType="search"
+                    />
+                    {webQuery.length > 0 && (
+                      <Pressable onPress={() => setWebQuery("")} hitSlop={6} style={{ paddingHorizontal: 4 }}>
+                        <Ionicons name="close" size={18} color="#70757A" />
+                      </Pressable>
+                    )}
+                    <View style={styles.googleSearchDivider} />
+                    <Pressable
+                      onPress={() => performWebSearch()}
+                      disabled={webSearching || !webQuery.trim()}
+                      style={[styles.googleSearchIconBtn, !webQuery.trim() && { opacity: 0.45 }]}
+                      accessibilityLabel="Search real images"
+                    >
+                      <Ionicons name="search" size={18} color="#4285F4" />
+                    </Pressable>
+                  </View>
+                </View>
+
+                {/* Google Images Sub-nav Row */}
+                <View style={styles.googleSubNav}>
+                  <View style={styles.googleSubNavTabActive}>
+                    <Text style={styles.googleSubNavTabTextActive}>Images</Text>
+                  </View>
+                  <View style={{ flex: 1 }} />
+                  <Pressable onPress={() => setShowPasteLink((v) => !v)} style={styles.googleToolBtn}>
+                    <Ionicons name="link-outline" size={14} color="#5F6368" />
+                    <Text style={styles.googleToolBtnText}>Paste Link</Text>
+                  </Pressable>
+                  <Pressable onPress={openInGoogleChrome} style={styles.googleToolBtn}>
+                    <Ionicons name="open-outline" size={14} color="#1A73E8" />
+                    <Text style={[styles.googleToolBtnText, { color: "#1A73E8" }]}>Open Google</Text>
                   </Pressable>
                 </View>
 
-                {/* Direct Image URL input */}
-                <View style={styles.pasteUrlBar}>
-                  <TextInput
-                    value={webUrlInput}
-                    onChangeText={setWebUrlInput}
-                    placeholder="Or paste any Chrome image link (https://...)"
-                    placeholderTextColor="#999999"
-                    style={[styles.searchInput, { fontSize: 11 }]}
-                    autoCapitalize="none"
-                  />
-                  <Pressable
-                    onPress={handleUseWebUrl}
-                    disabled={!webUrlInput.trim()}
-                    style={[styles.pasteUrlBtn, !webUrlInput.trim() && { opacity: 0.5 }]}
-                  >
-                    <Text style={styles.pasteUrlBtnText}>Use Link</Text>
-                  </Pressable>
-                </View>
+                {/* Optional Direct Image URL Bar */}
+                {showPasteLink && (
+                  <View style={styles.pasteUrlBar}>
+                    <TextInput
+                      value={webUrlInput}
+                      onChangeText={setWebUrlInput}
+                      placeholder="Paste image link from Chrome (https://...)"
+                      placeholderTextColor="#999999"
+                      style={[styles.searchInput, { fontSize: 12 }]}
+                      autoCapitalize="none"
+                      onSubmitEditing={handleUseWebUrl}
+                    />
+                    <Pressable
+                      onPress={handleUseWebUrl}
+                      disabled={!webUrlInput.trim()}
+                      style={[styles.pasteUrlBtn, !webUrlInput.trim() && { opacity: 0.5 }]}
+                    >
+                      <Text style={styles.pasteUrlBtnText}>Use Link</Text>
+                    </Pressable>
+                  </View>
+                )}
 
-                {/* Web Results */}
+                {/* Google-style Filter Chips */}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.googleChipsScroll}
+                  contentContainerStyle={styles.googleChipsRow}
+                >
+                  {CHROME_FILTER_CHIPS.map((chip) => {
+                    const active = webFilter === chip.id;
+                    return (
+                      <Pressable
+                        key={chip.id}
+                        onPress={() => {
+                          setWebFilter(chip.id);
+                          if (webQuery.trim()) void performWebSearch(webQuery, chip.id);
+                        }}
+                        style={[styles.googleChip, active && styles.googleChipActive]}
+                      >
+                        <Text style={[styles.googleChipText, active && styles.googleChipTextActive]}>
+                          {chip.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+
+                {/* Google Images Real Photo Grid */}
                 {webSearching && webResults.length === 0 ? (
                   <View style={styles.loadingWrap}>
-                    <ActivityIndicator size="large" color={colors.forest} />
-                    <Text style={styles.loadingText}>Searching online images...</Text>
+                    <ActivityIndicator size="large" color="#4285F4" />
+                    <Text style={styles.loadingText}>Loading real photos...</Text>
                   </View>
                 ) : webError && webResults.length === 0 ? (
                   <View style={styles.emptyWrap}>
-                    <Ionicons name="alert-circle-outline" size={32} color="#c44545" />
+                    <Ionicons name="images-outline" size={34} color="#70757A" />
                     <Text style={styles.emptyText}>{webError}</Text>
+                    <Pressable onPress={openInGoogleChrome} style={styles.openGoogleEmptyBtn}>
+                      <Ionicons name="open-outline" size={15} color="#ffffff" />
+                      <Text style={styles.openGoogleEmptyBtnText}>Search on Google.com</Text>
+                    </Pressable>
                   </View>
                 ) : (
-                  <ScrollView style={styles.symbolsScroll} contentContainerStyle={styles.symbolsGrid}>
-                    {webResults.map((item) => {
-                      const isSelected = previewUri === item.url;
-                      return (
-                        <Pressable
-                          key={item.id}
-                          onPress={() => {
-                            setPreviewUri(item.url);
-                            choosePicture(item.url, item.name);
-                            onClose();
-                          }}
-                          style={[styles.symbolCard, isSelected && styles.symbolCardSelected]}
-                        >
-                          <SmartImage source={{ uri: item.url }} style={styles.symbolImg} />
-                          <Text style={styles.symbolName} numberOfLines={1}>
-                            {item.name}
-                          </Text>
-                          {isSelected && (
-                            <View style={styles.checkBadge}>
-                              <Ionicons name="checkmark" size={11} color="#ffffff" />
+                  <ScrollView style={styles.symbolsScroll} contentContainerStyle={styles.googlePhotoGrid}>
+                    {webResults
+                      .filter((item) => !failedWebUrls[item.url])
+                      .map((item) => {
+                        const isSelected = previewUri === item.url;
+                        return (
+                          <Pressable
+                            key={item.id}
+                            onPress={() => {
+                              setPreviewUri(item.url);
+                              choosePicture(item.url, item.name);
+                              onClose();
+                            }}
+                            style={[
+                              styles.googlePhotoCard,
+                              { width: width >= 620 ? "31.5%" : "47.8%" },
+                              isSelected && styles.googlePhotoCardSelected,
+                            ]}
+                          >
+                            <View style={styles.googlePhotoFrame}>
+                              <Image
+                                source={{ uri: item.thumb || item.url }}
+                                style={styles.googlePhotoImg}
+                                resizeMode="cover"
+                                onError={() =>
+                                  setFailedWebUrls((prev) =>
+                                    prev[item.url] ? prev : { ...prev, [item.url]: true },
+                                  )
+                                }
+                              />
+                              {isSelected && (
+                                <View style={styles.checkBadge}>
+                                  <Ionicons name="checkmark" size={11} color="#ffffff" />
+                                </View>
+                              )}
                             </View>
+                            <Text style={styles.googlePhotoTitle} numberOfLines={1}>
+                              {item.name}
+                            </Text>
+                            <View style={styles.googlePhotoSourceRow}>
+                              <Ionicons name="globe-outline" size={11} color="#70757A" />
+                              <Text style={styles.googlePhotoSource} numberOfLines={1}>
+                                {item.source || "Web"}
+                              </Text>
+                            </View>
+                          </Pressable>
+                        );
+                      })}
+                    {hasMoreWeb && webResults.length > 0 && (
+                      <View style={styles.loadMoreWrap}>
+                        <Pressable
+                          onPress={() => void performWebSearch(webQuery, webFilter, webPage + 1)}
+                          disabled={webLoadingMore}
+                          style={styles.loadMoreBtn}
+                        >
+                          {webLoadingMore ? (
+                            <ActivityIndicator size="small" color="#1A73E8" />
+                          ) : (
+                            <Ionicons name="add-circle-outline" size={16} color="#1A73E8" />
                           )}
+                          <Text style={styles.loadMoreBtnText}>
+                            {webLoadingMore ? "Loading more photos..." : "Show more results"}
+                          </Text>
                         </Pressable>
-                      );
-                    })}
+                      </View>
+                    )}
                   </ScrollView>
                 )}
               </View>
@@ -907,5 +1142,208 @@ const styles = StyleSheet.create({
     color: colors.forest,
     fontSize: 12,
     fontWeight: "800",
+  },
+
+  // Google / Chrome Images UI
+  googleWrap: {
+    flex: 1,
+    backgroundColor: "#FFFFFF",
+  },
+  googleTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginBottom: 8,
+  },
+  googleBrand: {
+    paddingRight: 2,
+  },
+  googleBrandText: {
+    fontSize: 20,
+    fontWeight: "800",
+    letterSpacing: -0.5,
+  },
+  googlePillSearch: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: "#DFE1E5",
+    paddingLeft: 14,
+    paddingRight: 8,
+    height: 40,
+    shadowColor: "#000000",
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
+  googleSearchInput: {
+    flex: 1,
+    fontSize: 14,
+    color: "#202124",
+    padding: 0,
+  },
+  googleSearchDivider: {
+    width: 1,
+    height: 20,
+    backgroundColor: "#DFE1E5",
+    marginHorizontal: 6,
+  },
+  googleSearchIconBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  googleSubNav: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderBottomWidth: 1,
+    borderBottomColor: "#EBEBEB",
+    marginBottom: 8,
+    gap: 8,
+  },
+  googleSubNavTabActive: {
+    borderBottomWidth: 3,
+    borderBottomColor: "#1A73E8",
+    paddingBottom: 7,
+    paddingHorizontal: 4,
+  },
+  googleSubNavTabTextActive: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#1A73E8",
+  },
+  googleToolBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 14,
+    backgroundColor: "#F1F3F4",
+    marginBottom: 5,
+  },
+  googleToolBtnText: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: "#5F6368",
+  },
+  googleChipsScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+    height: 36,
+    marginBottom: 10,
+  },
+  googleChipsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  googleChip: {
+    paddingHorizontal: 13,
+    height: 30,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "#DADCE0",
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  googleChipActive: {
+    backgroundColor: "#E8F0FE",
+    borderColor: "#1A73E8",
+  },
+  googleChipText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#3C4043",
+  },
+  googleChipTextActive: {
+    color: "#1A73E8",
+    fontWeight: "700",
+  },
+  googlePhotoGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+    paddingBottom: 16,
+  },
+  googlePhotoCard: {
+    marginBottom: 4,
+  },
+  googlePhotoCardSelected: {
+    opacity: 0.95,
+  },
+  googlePhotoFrame: {
+    width: "100%",
+    aspectRatio: 1.2,
+    borderRadius: 12,
+    overflow: "hidden",
+    backgroundColor: "#F1F3F4",
+    borderWidth: 1,
+    borderColor: "#E8EAED",
+    position: "relative",
+  },
+  googlePhotoImg: {
+    width: "100%",
+    height: "100%",
+  },
+  googlePhotoTitle: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#202124",
+    marginTop: 5,
+  },
+  googlePhotoSourceRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    marginTop: 2,
+  },
+  googlePhotoSource: {
+    fontSize: 10.5,
+    color: "#70757A",
+    flex: 1,
+  },
+  openGoogleEmptyBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#1A73E8",
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 18,
+    marginTop: 6,
+  },
+  openGoogleEmptyBtnText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  loadMoreWrap: {
+    width: "100%",
+    alignItems: "center",
+    paddingVertical: 10,
+  },
+  loadMoreBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 20,
+    paddingVertical: 9,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "#DADCE0",
+    backgroundColor: "#F8F9FA",
+  },
+  loadMoreBtnText: {
+    fontSize: 12.5,
+    fontWeight: "700",
+    color: "#1A73E8",
   },
 });

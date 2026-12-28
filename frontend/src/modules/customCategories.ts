@@ -2729,10 +2729,16 @@ export function updateCategory(
     if (patch.icon !== undefined) { c.icon = patch.icon; c.isCustom = true; }
     if (patch.color !== undefined) { c.color = patch.color; c.isCustom = true; }
     // saving the edit box unchanged is not a choice: only a different picture counts
-    if (patch.imageUri !== undefined && patch.imageUri !== categoryPictureFor(c).uri) {
-      c.imageUri = patch.imageUri;
-      c.pictureChosen = true;
-      c.isCustom = true;
+    if ("imageUri" in patch) {
+      if (!patch.imageUri) {
+        c.imageUri = undefined;
+        c.pictureChosen = false;
+        c.isCustom = true;
+      } else if (patch.imageUri !== categoryPictureFor(c).uri) {
+        c.imageUri = patch.imageUri;
+        c.pictureChosen = true;
+        c.isCustom = true;
+      }
     }
   });
 }

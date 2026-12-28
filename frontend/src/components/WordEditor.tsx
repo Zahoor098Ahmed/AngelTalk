@@ -6,7 +6,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import type { CustomWord, TileSize } from "../types";
-import { addWord, updateWord, removeWord } from "../modules/customCategories";
+import { addWord, updateWord, removeWord, getCategory } from "../modules/customCategories";
+import { resolveBoardWordPictureUri } from "../modules/boardPictureLoading";
 import { startRecording, stopRecording, previewClip, deleteClip } from "../modules/audio";
 import {
   searchImages,
@@ -52,6 +53,7 @@ export default function WordEditor({ visible, catId, word, onClose, onSaved }: P
   const [busy, setBusy] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [universalPickerOpen, setUniversalPickerOpen] = useState(false);
+  const [activePanel, setActivePanel] = useState<"image" | "voice" | null>(null);
 
   useEffect(() => {
     let interval: any = null;
@@ -72,7 +74,7 @@ export default function WordEditor({ visible, catId, word, onClose, onSaved }: P
     if (!visible) return;
     setLabel(word?.label ?? "");
     setEmoji(word?.emoji ?? "🔹");
-    setImageUri(word?.imageUri);
+    setImageUri(word ? (resolveBoardWordPictureUri(word, getCategory(catId)) || word.imageUri) : undefined);
     setAudioUri(word?.audioUri);
     setUseTts(word?.useTextToSpeech ?? !word?.audioUri);
     setSize(word?.size ?? "md");
@@ -80,7 +82,8 @@ export default function WordEditor({ visible, catId, word, onClose, onSaved }: P
     setHidden(word?.hidden || false);
     setRecording(false);
     setBusy(null);
-  }, [visible, word]);
+    setActivePanel(null);
+  }, [visible, word, catId]);
 
   const tempId = word?.id ?? `new_${Date.now()}`;
 
@@ -273,37 +276,78 @@ export default function WordEditor({ visible, catId, word, onClose, onSaved }: P
           </View>
 
           <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-            <Text style={styles.label}>{t("weWordPhrase", lang)}</Text>
-            <TextInput value={label} onChangeText={setLabel} placeholder={t("wePlaceholderWord", lang)} placeholderTextColor={colors.textLight} style={styles.input} />
-
-            <Text style={styles.label}>{t("weTileColor", lang)}</Text>
-            <View style={styles.colorRow}>
-              {TILE_COLORS.map((c) => (
-                <Pressable
-                  key={c}
-                  onPress={() => setColor(c)}
-                  style={[styles.colorSwatch, { backgroundColor: c }, color === c && styles.colorSwatchOn]}
+            {/* Two toggle buttons above Word + Image: Image & Voice */}
+            <View style={styles.panelToggleRow}>
+              <Pressable
+                onPress={() => setActivePanel((p) => (p === "image" ? null : "image"))}
+                style={[styles.panelToggleBtn, activePanel === "image" && styles.panelToggleBtnActive]}
+                accessibilityLabel="Image options"
+              >
+                <Ionicons
+                  name="image-outline"
+                  size={18}
+                  color={activePanel === "image" ? "#FFFFFF" : colors.forestDark}
                 />
-              ))}
+                <Text style={[styles.panelToggleText, activePanel === "image" && styles.panelToggleTextActive]}>
+                  {t("wePicture", lang) || "Image"}
+                </Text>
+                <Ionicons
+                  name={activePanel === "image" ? "chevron-up" : "chevron-down"}
+                  size={16}
+                  color={activePanel === "image" ? "#FFFFFF" : colors.forestDark}
+                />
+              </Pressable>
+
+              <Pressable
+                onPress={() => setActivePanel((p) => (p === "voice" ? null : "voice"))}
+                style={[styles.panelToggleBtn, activePanel === "voice" && styles.panelToggleBtnActive]}
+                accessibilityLabel="Voice options"
+              >
+                <Ionicons
+                  name="mic-outline"
+                  size={18}
+                  color={activePanel === "voice" ? "#FFFFFF" : colors.forestDark}
+                />
+                <Text style={[styles.panelToggleText, activePanel === "voice" && styles.panelToggleTextActive]}>
+                  {t("weVoice", lang) || "Voice"}
+                </Text>
+                <Ionicons
+                  name={activePanel === "voice" ? "chevron-up" : "chevron-down"}
+                  size={16}
+                  color={activePanel === "voice" ? "#FFFFFF" : colors.forestDark}
+                />
+              </Pressable>
             </View>
 
-            <Text style={styles.label}>{t("wePicture", lang)}</Text>
-            <View style={styles.previewRow}>
+            {/* Word input alongside Image preview */}
+            <Text style={styles.label}>{t("weWordPhrase", lang)}</Text>
+            <View style={styles.wordWithImageRow}>
               <Pressable
-                onPress={() => setUniversalPickerOpen(true)}
-                style={styles.preview}
-                accessibilityLabel="Choose picture"
+                onPress={() => setActivePanel((p) => (p === "image" ? null : "image"))}
+                style={styles.wordPreviewBox}
+                accessibilityLabel="Toggle picture options"
               >
                 {imageUri ? (
                   <SmartImage source={{ uri: imageUri }} style={styles.previewImg} />
                 ) : (
-                  <Text style={{ fontSize: 40 }}>{emoji}</Text>
+                  <Text style={{ fontSize: 34 }}>{emoji}</Text>
                 )}
                 <View style={styles.previewBadge}>
-                  <Ionicons name="camera" size={12} color="#FFFFFF" />
+                  <Ionicons name="camera" size={11} color="#FFFFFF" />
                 </View>
               </Pressable>
-              <View style={{ flex: 1, gap: 8 }}>
+              <TextInput
+                value={label}
+                onChangeText={setLabel}
+                placeholder={t("wePlaceholderWord", lang)}
+                placeholderTextColor={colors.textLight}
+                style={[styles.input, { flex: 1 }]}
+              />
+            </View>
+
+            {/* Image options panel (auto-closes when Voice is clicked) */}
+            {activePanel === "image" && (
+              <View style={styles.optionPanelCard}>
                 <View style={styles.srcRow}>
                   <SrcBtn icon="images" label={t("weGallery", lang) || "Gallery"} onPress={pickFromGallery} />
                   <SrcBtn icon="camera" label={t("weCamera", lang) || "Camera"} onPress={pickFromCamera} />
@@ -320,124 +364,92 @@ export default function WordEditor({ visible, catId, word, onClose, onSaved }: P
                     <View style={{ flex: 1 }} />
                   )}
                 </View>
+                {!imageUri && (
+                  <TextInput
+                    value={emoji}
+                    onChangeText={(v) => setEmoji(v.slice(0, 2) || "🔹")}
+                    placeholder={t("wePlaceholderEmoji", lang)}
+                    placeholderTextColor={colors.textLight}
+                    style={[styles.input, { marginTop: 4 }]}
+                  />
+                )}
               </View>
-            </View>
-            {!imageUri && (
-              <TextInput
-                value={emoji}
-                onChangeText={(v) => setEmoji(v.slice(0, 2) || "🔹")}
-                placeholder={t("wePlaceholderEmoji", lang)}
-                placeholderTextColor={colors.textLight}
-                style={[styles.input, { marginTop: 8 }]}
-              />
             )}
 
-            <Text style={styles.label}>{t("weVoice", lang) || "Voice"}</Text>
-            {recording ? (
-              <View style={styles.recordingActiveContainer}>
-                <View style={styles.recordingHeader}>
-                  <View style={styles.pulsingRedDot} />
-                  <Text style={styles.recordingTimerText}>
-                    Recording... {Math.floor(recSeconds / 60)}:{(recSeconds % 60).toString().padStart(2, "0")}
-                  </Text>
-                </View>
-                <Pressable onPress={toggleRecord} style={styles.stopRecordBtn}>
-                  <Ionicons name="stop" size={18} color="#FFFFFF" />
-                  <Text style={styles.stopRecordBtnText}>Stop & Save Voice</Text>
-                </Pressable>
-              </View>
-            ) : audioUri ? (
-              <View style={styles.recordedVoiceCard}>
-                <View style={styles.recordedVoiceInfo}>
-                  <Ionicons name="checkmark-circle" size={18} color={colors.forest} />
-                  <Text style={styles.recordedVoiceTitle}>Custom Voice Recorded</Text>
-                </View>
-                <View style={styles.voiceRow}>
-                  <Pressable onPress={() => previewClip(audioUri)} style={styles.voiceBtn}>
-                    <Ionicons name="volume-high" size={16} color={colors.forestDark} />
-                    <Text style={styles.voiceBtnText}>{t("wePreview", lang) || "Preview"}</Text>
-                  </Pressable>
-                  <Pressable onPress={toggleRecord} style={styles.voiceBtn}>
-                    <Ionicons name="mic" size={16} color={colors.forestDark} />
-                    <Text style={styles.voiceBtnText}>{t("weReRecord", lang) || "Re-record"}</Text>
-                  </Pressable>
-                  <Pressable onPress={removeVoice} style={styles.voiceBtn}>
-                    <Ionicons name="trash-outline" size={16} color={colors.pinkDeep} />
-                  </Pressable>
-                </View>
-              </View>
-            ) : (
-              <View style={{ gap: 8 }}>
-                <Pressable onPress={toggleRecord} style={styles.recordBtn}>
-                  <Ionicons name="mic" size={18} color="white" />
-                  <Text style={styles.recordBtnText}>{t("weRecordVoice", lang) || "Record a voice"}</Text>
-                </Pressable>
-                {Platform.OS === "web" && (
-                  <Pressable onPress={pickAudioFileWeb} style={styles.uploadAudioBtn}>
-                    <Ionicons name="cloud-upload-outline" size={15} color={colors.forestDark} />
-                    <Text style={styles.uploadAudioBtnText}>Upload audio file (.mp3, .wav, .m4a)</Text>
+            {/* Voice options panel (auto-closes when Image is clicked) */}
+            {activePanel === "voice" && (
+              <View style={styles.optionPanelCard}>
+                {recording ? (
+                  <View style={styles.recordingActiveContainer}>
+                    <View style={styles.recordingHeader}>
+                      <View style={styles.pulsingRedDot} />
+                      <Text style={styles.recordingTimerText}>
+                        Recording... {Math.floor(recSeconds / 60)}:{(recSeconds % 60).toString().padStart(2, "0")}
+                      </Text>
+                    </View>
+                    <Pressable onPress={toggleRecord} style={styles.stopRecordBtn}>
+                      <Ionicons name="stop" size={18} color="#FFFFFF" />
+                      <Text style={styles.stopRecordBtnText}>Stop & Save Voice</Text>
+                    </Pressable>
+                  </View>
+                ) : audioUri ? (
+                  <View style={styles.recordedVoiceCard}>
+                    <View style={styles.recordedVoiceInfo}>
+                      <Ionicons name="checkmark-circle" size={18} color={colors.forest} />
+                      <Text style={styles.recordedVoiceTitle}>Custom Voice Recorded</Text>
+                    </View>
+                    <View style={styles.voiceRow}>
+                      <Pressable onPress={() => previewClip(audioUri)} style={styles.voiceBtn}>
+                        <Ionicons name="volume-high" size={16} color={colors.forestDark} />
+                        <Text style={styles.voiceBtnText}>{t("wePreview", lang) || "Preview"}</Text>
+                      </Pressable>
+                      <Pressable onPress={toggleRecord} style={styles.voiceBtn}>
+                        <Ionicons name="mic" size={16} color={colors.forestDark} />
+                        <Text style={styles.voiceBtnText}>{t("weReRecord", lang) || "Re-record"}</Text>
+                      </Pressable>
+                      <Pressable onPress={removeVoice} style={styles.voiceBtn}>
+                        <Ionicons name="trash-outline" size={16} color={colors.pinkDeep} />
+                      </Pressable>
+                    </View>
+                  </View>
+                ) : (
+                  <View style={{ gap: 8 }}>
+                    <Pressable onPress={toggleRecord} style={styles.recordBtn}>
+                      <Ionicons name="mic" size={18} color="white" />
+                      <Text style={styles.recordBtnText}>{t("weRecordVoice", lang) || "Record a voice"}</Text>
+                    </Pressable>
+                    {Platform.OS === "web" && (
+                      <Pressable onPress={pickAudioFileWeb} style={styles.uploadAudioBtn}>
+                        <Ionicons name="cloud-upload-outline" size={15} color={colors.forestDark} />
+                        <Text style={styles.uploadAudioBtnText}>Upload audio file (.mp3, .wav, .m4a)</Text>
+                      </Pressable>
+                    )}
+                  </View>
+                )}
+                <Text style={styles.voiceNote}>
+                  {audioUri && !useTts
+                    ? "The child hears your custom recorded voice clip."
+                    : "The child hears the built-in speaking voice."}
+                </Text>
+                {audioUri && (
+                  <Pressable onPress={() => setUseTts((v) => !v)} style={styles.ttsToggle}>
+                    <Ionicons name={useTts ? "checkbox" : "square-outline"} size={18} color={colors.forest} />
+                    <Text style={styles.ttsToggleText}>{t("weUseTtsInstead", lang) || "Use text-to-speech voice instead"}</Text>
                   </Pressable>
                 )}
               </View>
             )}
-            <Text style={styles.voiceNote}>
-              {audioUri && !useTts
-                ? "The child hears your custom recorded voice clip."
-                : "The child hears the built-in speaking voice."}
-            </Text>
-            {audioUri && (
-              <Pressable onPress={() => setUseTts((v) => !v)} style={styles.ttsToggle}>
-                <Ionicons name={useTts ? "checkbox" : "square-outline"} size={18} color={colors.forest} />
-                <Text style={styles.ttsToggleText}>{t("weUseTtsInstead", lang) || "Use text-to-speech voice instead"}</Text>
-              </Pressable>
-            )}
 
-            <Text style={styles.label}>{t("weTileSize", lang)}</Text>
-            <View style={styles.sizeRow}>
-              {SIZES.map((s) => (
-                <Pressable key={s} onPress={() => setSize(s)} style={[styles.sizeBtn, size === s && styles.sizeBtnOn]}>
-                  <Text style={[styles.sizeBtnText, size === s && { color: "white" }]}>{s.toUpperCase()}</Text>
-                </Pressable>
+            <Text style={styles.label}>{t("weTileColor", lang)}</Text>
+            <View style={styles.colorRow}>
+              {TILE_COLORS.map((c) => (
+                <Pressable
+                  key={c}
+                  onPress={() => setColor(c)}
+                  style={[styles.colorSwatch, { backgroundColor: c }, color === c && styles.colorSwatchOn]}
+                />
               ))}
             </View>
-
-            {/* Parent Control: Hide from child board */}
-            <Pressable
-              onPress={() => setHidden((v) => !v)}
-              style={[
-                styles.ttsToggle,
-                {
-                  marginTop: 14,
-                  marginBottom: 10,
-                  padding: 12,
-                  backgroundColor: hidden ? "#FEF2F2" : "#F0FDF4",
-                  borderRadius: radiusSm,
-                  borderWidth: 1,
-                  borderColor: hidden ? "#FCA5A5" : "#BBF7D0",
-                },
-              ]}
-            >
-              <Ionicons
-                name={hidden ? "eye-off" : "eye-outline"}
-                size={20}
-                color={hidden ? "#DC2626" : colors.forest}
-              />
-              <View style={{ flex: 1 }}>
-                <Text
-                  style={[
-                    styles.ttsToggleText,
-                    { color: hidden ? "#991B1B" : colors.textDark, fontWeight: "700" },
-                  ]}
-                >
-                  {hidden ? "Hidden from Child Board" : "Visible on Child Board"}
-                </Text>
-                <Text style={{ fontSize: 11, color: colors.textLight, marginTop: 2 }}>
-                  {hidden
-                    ? "This word tile will not show on the child's AAC Talk screen."
-                    : "Tap to hide this word tile from the child's AAC Talk screen."}
-                </Text>
-              </View>
-            </Pressable>
 
             <Pressable onPress={save} style={styles.saveBtn}>
               <Ionicons name="checkmark" size={18} color="white" />
@@ -640,9 +652,51 @@ const styles = StyleSheet.create({
   colorSwatch: { width: 32, height: 32, borderRadius: 8, borderWidth: 2, borderColor: "transparent" },
   colorSwatchOn: { borderColor: colors.textDark },
   previewRow: { flexDirection: "row", gap: 12, marginTop: 6 },
+  panelToggleRow: { flexDirection: "row", gap: 10, marginBottom: 4 },
+  panelToggleBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: colors.forestLight,
+    borderWidth: 1.5,
+    borderColor: "#C5DFD5",
+    borderRadius: radius,
+    paddingVertical: 12,
+  },
+  panelToggleBtnActive: {
+    backgroundColor: colors.forest,
+    borderColor: colors.forest,
+  },
+  panelToggleText: { color: colors.forestDark, fontWeight: "800", fontSize: 14 },
+  panelToggleTextActive: { color: "#FFFFFF" },
+  wordWithImageRow: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 4 },
+  wordPreviewBox: {
+    width: 72,
+    height: 72,
+    borderRadius: radius,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+    position: "relative",
+    padding: 4,
+  },
+  optionPanelCard: {
+    backgroundColor: colors.card,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    borderRadius: radius,
+    padding: 12,
+    marginTop: 8,
+    gap: 8,
+  },
   preview: { width: 92, height: 92, borderRadius: radius, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, alignItems: "center", justifyContent: "center", overflow: "hidden", position: "relative" },
-  previewBadge: { position: "absolute", bottom: 4, right: 4, backgroundColor: "rgba(35, 94, 80, 0.88)", width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center" },
-  previewImg: { width: "100%", height: "100%" },
+  previewBadge: { position: "absolute", bottom: 4, right: 4, backgroundColor: "rgba(35, 94, 80, 0.88)", width: 20, height: 20, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  previewImg: { width: "100%", height: "100%", resizeMode: "contain" },
   srcRow: { flexDirection: "row", gap: 8 },
   srcBtn: { flex: 1, flexDirection: "row", gap: 5, alignItems: "center", justifyContent: "center", backgroundColor: colors.forestLight, borderRadius: 12, paddingVertical: 10 },
   srcBtnText: { color: colors.forestDark, fontWeight: "700", fontSize: 12 },

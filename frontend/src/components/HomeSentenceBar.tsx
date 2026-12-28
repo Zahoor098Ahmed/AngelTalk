@@ -1,0 +1,384 @@
+import { useEffect, useMemo, useState } from "react";
+import { View, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions } from "react-native";
+import Text from "./AppText";
+import { Ionicons } from "@expo/vector-icons";
+import SmartImage from "./SmartImage";
+import { useSettings } from "../context/SettingsContext";
+import { t, wordLabel, canonicalWordEn } from "../modules/i18n";
+import { getPictogramUrl } from "../modules/aacPictograms";
+import { resolveBoardWordPictureUri } from "../modules/boardPictureLoading";
+import { searchCategories, searchWords, tileForText, type CategorySearchHit } from "../modules/wordPrediction";
+import { playSentence, stopSentence, type SpokenWord } from "../modules/audio";
+import { selectFeedback, tapFeedback } from "../modules/haptics";
+import { formatSentenceChipLabel, getStoredSentence, storeSentence } from "../modules/sentenceStore";
+import { areCategoriesLoaded, ensureCategoriesLoaded, subscribeCategories } from "../modules/customCategories";
+import type { CustomWord } from "../types";
+import { colors } from "../theme";
+
+interface Chip extends SpokenWord {
+  id: string;
+  emoji: string;
+  imageUri?: string;
+}
+
+interface Props {
+  onOpenCategory?: (categoryId: string) => void;
+}
+
+/** The same sentence bar as on the Talk board, shown on Home too. Both share one stored sentence. */
+export default function HomeSentenceBar({ onOpenCategory }: Props) {
+  const { settings } = useSettings();
+  const lang = settings.language;
+  const { width, height } = useWindowDimensions();
+  const phone = width < 560;
+  // same rule as the Talk board: on tablets and computers the sentence and the search box sit side by side in one slim row
+  const tablet = Math.min(width, height) >= 600;
+  const short = tablet && height < 700;
+  const [ready, setReady] = useState(areCategoriesLoaded);
+  const [tick, setTick] = useState(0);
+  const [sentence, setSentence] = useState<Chip[]>(() => getStoredSentence<Chip>());
+  const [typed, setTyped] = useState("");
+  const [speaking, setSpeaking] = useState(false);
+
+  useEffect(() => {
+    const unsub = subscribeCategories(() => {
+      setReady(true);
+      setTick((n) => n + 1);
+    });
+    void ensureCategoriesLoaded().then(() => {
+      setReady(true);
+      setTick((n) => n + 1);
+    });
+    return unsub;
+  }, []);
+
+  useEffect(() => { storeSentence(sentence); }, [sentence]);
+
+  const categoryHits: CategorySearchHit[] = useMemo(
+    () => (ready && typed.trim() ? searchCategories(typed, lang) : []),
+    [ready, typed, lang, tick],
+  );
+  const mainCategoryHits = useMemo(() => categoryHits.filter((h) => !h.parentName), [categoryHits]);
+  const subCategoryHits = useMemo(() => categoryHits.filter((h) => !!h.parentName), [categoryHits]);
+  const wordHits: CustomWord[] = useMemo(
+    () => (ready && typed.trim() ? searchWords(typed, lang) : []),
+    [ready, typed, lang, tick],
+  );
+
+  function toChip(w: CustomWord, idx: number): Chip {
+    const rawText = w.phrase || w.label;
+    return {
+      id: `${w.id}-${idx}-${Date.now().toString(36).slice(-4)}`,
+      label: wordLabel(rawText, lang),
+      phrase: rawText,
+      emoji: w.emoji,
+      imageUri: resolveBoardWordPictureUri(w) || w.imageUri || getPictogramUrl(canonicalWordEn(rawText)) || undefined,
+      audioUri: w.audioUri,
+      useTextToSpeech: w.useTextToSpeech,
+    };
+  }
+
+  function addWords(words: CustomWord[]) {
+    if (words.length === 0) return;
+    setSentence((prev) => [...prev, ...words.map((w, i) => toChip(w, prev.length + i))]);
+  }
+
+  function onTypeChange(v: string) {
+    if (/\s/.test(v)) {
+      const parts = v.split(/\s+/);
+      const rest = parts.pop() ?? "";
+      const done = parts.filter(Boolean);
+      if (done.length) {
+        tapFeedback();
+        addWords(done.map((p) => tileForText(p, lang)));
+      }
+      setTyped(rest);
+    } else setTyped(v);
+  }
+
+  function submitTyped() {
+    const v = typed.trim();
+    if (!v) return;
+    tapFeedback();
+    addWords(v.split(/\s+/).map((p) => tileForText(p, lang)));
+    setTyped("");
+  }
+
+  async function speak() {
+    if (sentence.length === 0 || speaking) return;
+    tapFeedback();
+    setSpeaking(true);
+    try {
+      const hasOwnAudio = sentence.some((c) => c.audioUri && c.useTextToSpeech !== true);
+      const words: SpokenWord[] = hasOwnAudio
+        ? sentence
+        : [{ label: sentence.map((c) => wordLabel(c.label, lang)).join(" "), useTextToSpeech: true }];
+      await playSentence(words, lang, settings.speechRate, settings.voiceType || "boy");
+    } finally {
+      setSpeaking(false);
+    }
+  }
+
+  const empty = sentence.length === 0;
+  const imgSize = phone ? 54 : short ? 36 : tablet ? 48 : 76;
+  const placeholder =
+    lang === "ar-SA" ? "اكتب كلمة أو ابحث…" : lang === "ur-PK" ? "لفظ لکھیں یا تلاش کریں…" : "Type or search a word…";
+
+  return (
+    <View>
+      <View style={[styles.bar, phone && { minHeight: 96, paddingVertical: 6 }, tablet && styles.barTablet]}>
+      <View style={tablet ? styles.innerTablet : { flex: 1 }}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={tablet ? { flex: 1.5 } : undefined}
+          contentContainerStyle={styles.scroll}
+          keyboardShouldPersistTaps="handled"
+        >
+          {empty ? (
+            <View style={[styles.placeholderWrap, tablet && { paddingVertical: 8 }]}>
+              <Ionicons name="chatbubbles-outline" size={20} color={colors.textLight} />
+              <Text style={styles.placeholder}>{t("buildSentence", lang)}</Text>
+            </View>
+          ) : (
+            sentence.map((c, idx) => (
+              <View
+                key={c.id}
+                style={[
+                  styles.card,
+                  phone && { width: 78, height: 90 },
+                  tablet && (short ? { width: 60, height: 62, marginRight: 6 } : { width: 72, height: 78, marginRight: 8 }),
+                ]}
+              >
+                <View style={styles.cardMedia}>
+                  {c.imageUri ? (
+                    <SmartImage source={{ uri: c.imageUri }} style={{ width: imgSize, height: imgSize }} resizeMode="contain" />
+                  ) : (
+                    <Text style={{ fontSize: imgSize * 0.6 }}>{c.emoji}</Text>
+                  )}
+                </View>
+                <Text style={[styles.cardText, (phone || tablet) && { fontSize: 11.5 }]} numberOfLines={1}>{formatSentenceChipLabel(wordLabel(c.label, lang), idx)}</Text>
+                <Pressable
+                  onPress={() => { tapFeedback(); setSentence((prev) => prev.filter((_, i) => i !== idx)); }}
+                  style={styles.cardClose}
+                  hitSlop={{ top: 8, left: 8, right: 8, bottom: 8 }}
+                  accessibilityLabel={`Remove ${wordLabel(c.label, lang)}`}
+                >
+                  <Ionicons name="close" size={12} color="#ffffff" />
+                </Pressable>
+              </View>
+            ))
+          )}
+        </ScrollView>
+        <View style={[styles.typeRow, phone && { paddingVertical: 4, minHeight: 40 }, tablet && styles.typeRowTablet]}>
+          <Ionicons name="search" size={20} color={colors.textLight} />
+          <TextInput
+            value={typed}
+            onChangeText={onTypeChange}
+            onSubmitEditing={submitTyped}
+            placeholder={placeholder}
+            placeholderTextColor={colors.textLight}
+            style={[styles.typeInput, phone && { fontSize: 14 }]}
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="done"
+            blurOnSubmit={false}
+          />
+          {typed.trim() ? (
+            <Pressable onPress={submitTyped} style={styles.addBtn} accessibilityLabel="Add typed word">
+              <Ionicons name="add" size={18} color="#ffffff" />
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+      <View style={[styles.actions, phone && { flexDirection: "column", gap: 6, marginLeft: 6 }]}>
+        <Pressable
+          onPress={() => { if (empty) return; tapFeedback(); stopSentence(); setSentence([]); }}
+          disabled={empty}
+          style={[styles.trash, phone && { width: 42, height: 38 }, empty && styles.disabled]}
+          accessibilityLabel={t("clearSentence", lang)}
+        >
+          <Ionicons name="trash" size={20} color="#ffffff" />
+        </Pressable>
+        <Pressable
+          onPress={speak}
+          disabled={empty || speaking}
+          style={[styles.speak, phone && { width: 42, height: 38 }, empty && styles.disabled, speaking && styles.speakActive]}
+          accessibilityLabel={t("speakSentence", lang)}
+        >
+          <Ionicons name={speaking ? "volume-high" : "volume-medium"} size={24} color="#ffffff" />
+        </Pressable>
+      </View>
+      </View>
+
+      {(mainCategoryHits.length > 0 || subCategoryHits.length > 0 || wordHits.length > 0) && (
+        <View style={styles.resultsBox}>
+          {mainCategoryHits.length > 0 && (
+            <View style={{ marginBottom: subCategoryHits.length > 0 || wordHits.length > 0 ? 8 : 0 }}>
+              <View style={styles.resultHeader}>
+                <Ionicons name="folder-open" size={16} color={colors.forest} />
+                <Text style={styles.resultHeaderText}>
+                  {lang === "ar-SA" ? "الفئات" : lang === "ur-PK" ? "کیٹیگریز" : "Categories"}
+                </Text>
+              </View>
+              <View style={styles.resultGrid}>
+                {mainCategoryHits.map((hit) => (
+                  <Pressable
+                    key={hit.category.id}
+                    onPress={() => {
+                      selectFeedback();
+                      onOpenCategory?.(hit.category.id);
+                      setTyped("");
+                    }}
+                    style={({ pressed }) => [styles.resultTile, { borderColor: hit.category.color || colors.forest }, pressed && { opacity: 0.75, transform: [{ scale: 0.97 }] }]}
+                    accessibilityRole="button"
+                    accessibilityLabel={hit.name}
+                  >
+                    <View style={styles.resultMedia}>
+                      {hit.imageUri ? (
+                        <SmartImage source={{ uri: hit.imageUri }} style={{ width: 62, height: 62 }} resizeMode="contain" />
+                      ) : (
+                        <Text style={{ fontSize: 38 }}>{hit.category.icon || "📁"}</Text>
+                      )}
+                    </View>
+                    <Text style={styles.resultTitle} numberOfLines={1}>{hit.name}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          )}
+          {subCategoryHits.length > 0 && (
+            <View style={{ marginBottom: wordHits.length > 0 ? 8 : 0 }}>
+              <View style={styles.resultHeader}>
+                <Ionicons name="albums" size={16} color={colors.forest} />
+                <Text style={styles.resultHeaderText}>
+                  {lang === "ar-SA" ? "الفئات الفرعية" : lang === "ur-PK" ? "ذیلی کیٹیگریز" : "Sub-categories"}
+                </Text>
+              </View>
+              <View style={styles.resultGrid}>
+                {subCategoryHits.map((hit) => (
+                  <Pressable
+                    key={hit.category.id}
+                    onPress={() => {
+                      selectFeedback();
+                      onOpenCategory?.(hit.category.id);
+                      setTyped("");
+                    }}
+                    style={({ pressed }) => [styles.resultTile, { borderColor: hit.category.color || colors.forest }, pressed && { opacity: 0.75, transform: [{ scale: 0.97 }] }]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${hit.name} (${hit.parentName})`}
+                  >
+                    <View style={styles.resultMedia}>
+                      {hit.imageUri ? (
+                        <SmartImage source={{ uri: hit.imageUri }} style={{ width: 62, height: 62 }} resizeMode="contain" />
+                      ) : (
+                        <Text style={{ fontSize: 38 }}>{hit.category.icon || "📁"}</Text>
+                      )}
+                    </View>
+                    <Text style={styles.resultTitle} numberOfLines={1}>{hit.name}</Text>
+                    <Text style={styles.resultSub} numberOfLines={1}>{hit.parentName}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          )}
+          {wordHits.length > 0 && (
+            <View>
+              <View style={styles.resultHeader}>
+                <Ionicons name="search" size={16} color={colors.forest} />
+                <Text style={styles.resultHeaderText}>
+                  {lang === "ar-SA" ? "كلمات" : lang === "ur-PK" ? "الفاظ" : "Words"}
+                </Text>
+              </View>
+              <View style={styles.resultGrid}>
+                {wordHits.map((w) => {
+                  const uri = resolveBoardWordPictureUri(w) || w.imageUri || getPictogramUrl(canonicalWordEn(w.phrase || w.label)) || undefined;
+                  return (
+                    <Pressable
+                      key={w.id}
+                      onPress={() => {
+                        tapFeedback();
+                        addWords([w]);
+                        setTyped("");
+                      }}
+                      style={({ pressed }) => [styles.resultTile, pressed && { opacity: 0.75, transform: [{ scale: 0.97 }] }]}
+                      accessibilityRole="button"
+                      accessibilityLabel={wordLabel(w.label, lang)}
+                    >
+                      <View style={styles.resultMedia}>
+                        {uri ? (
+                          <SmartImage source={{ uri }} style={{ width: 62, height: 62 }} resizeMode="contain" />
+                        ) : (
+                          <Text style={{ fontSize: 38 }}>{w.emoji}</Text>
+                        )}
+                      </View>
+                      <Text style={styles.resultTitle} numberOfLines={1}>{wordLabel(w.label, lang)}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+        </View>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  bar: {
+    flexDirection: "row", alignItems: "center", marginHorizontal: 14, marginTop: 8, marginBottom: 4,
+    paddingHorizontal: 8, paddingVertical: 8, backgroundColor: "#ffffff", borderRadius: 16,
+    borderWidth: 1.5, borderColor: "#e2e8f0", shadowColor: "#000", shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05, shadowRadius: 4, elevation: 2, minHeight: 132,
+  },
+  barTablet: { minHeight: 0, paddingVertical: 6, marginBottom: 4 },
+  innerTablet: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10 },
+  typeRowTablet: { flex: 1, marginTop: 0, marginHorizontal: 0, minHeight: 50 },
+  scroll: { alignItems: "center", paddingRight: 6, paddingLeft: 4, flexGrow: 1 },
+  placeholderWrap: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 14, paddingLeft: 6 },
+  placeholder: { color: colors.textLight, fontSize: 14, fontWeight: "600" },
+  typeRow: {
+    flexDirection: "row", alignItems: "center", gap: 6, marginTop: 6, marginHorizontal: 4, paddingHorizontal: 10,
+    borderRadius: 12, borderWidth: 1, borderColor: "#e2e8f0", backgroundColor: "#f8fafc",
+  },
+  typeInput: { flex: 1, paddingVertical: 10, fontSize: 17, fontWeight: "600", color: colors.textDark },
+  addBtn: { width: 28, height: 28, borderRadius: 14, backgroundColor: colors.forest, alignItems: "center", justifyContent: "center" },
+  card: {
+    width: 104, height: 116, borderRadius: 10, backgroundColor: "#ffffff", borderWidth: 1.5, borderColor: "#cbd5e1",
+    alignItems: "center", justifyContent: "space-between", paddingVertical: 4, paddingHorizontal: 2, marginRight: 10,
+    position: "relative", shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.1, shadowRadius: 2, elevation: 2,
+  },
+  cardMedia: { flex: 1, alignSelf: "stretch", alignItems: "center", justifyContent: "center" },
+  cardText: { fontSize: 14.5, fontWeight: "800", color: "#1e293b", textAlign: "center", width: "100%" },
+  cardClose: {
+    position: "absolute", top: -5, right: -5, width: 20, height: 20, borderRadius: 10, backgroundColor: colors.orangeDeep,
+    borderWidth: 1.5, borderColor: "#ffffff", alignItems: "center", justifyContent: "center", zIndex: 10,
+  },
+  actions: { flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 6 },
+  trash: {
+    width: 44, height: 52, borderRadius: 12, backgroundColor: colors.orangeDeep, alignItems: "center", justifyContent: "center",
+    shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.12, shadowRadius: 3, elevation: 3,
+  },
+  speak: {
+    width: 58, height: 52, borderRadius: 12, backgroundColor: "#10b981", alignItems: "center", justifyContent: "center",
+    shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.18, shadowRadius: 4, elevation: 4,
+  },
+  speakActive: { backgroundColor: "#059669", transform: [{ scale: 1.05 }] },
+  disabled: { opacity: 0.35 },
+  resultsBox: {
+    marginHorizontal: 14, marginTop: 4, marginBottom: 6, padding: 10,
+    backgroundColor: "#ffffff", borderRadius: 14, borderWidth: 1.5, borderColor: "#e2e8f0",
+    zIndex: 50, elevation: 6,
+  },
+  resultHeader: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 6 },
+  resultHeaderText: { fontSize: 13, fontWeight: "800", color: colors.forest },
+  resultGrid: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
+  resultTile: {
+    width: 92, height: 106, borderRadius: 12, backgroundColor: "#ffffff", borderWidth: 1.5, borderColor: "#cbd5e1",
+    alignItems: "center", justifyContent: "space-between", padding: 6,
+  },
+  resultMedia: { flex: 1, alignItems: "center", justifyContent: "center" },
+  resultTitle: { fontSize: 12.5, fontWeight: "800", color: "#1e293b", textAlign: "center", width: "100%" },
+  resultSub: { fontSize: 10, fontWeight: "600", color: colors.textLight, textAlign: "center", width: "100%" },
+});

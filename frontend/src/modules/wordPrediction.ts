@@ -1,8 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import type { CustomWord, LanguageCode } from "../types";
+import type { CustomCategory, CustomWord, LanguageCode } from "../types";
 import { canonicalWordEn, wordLabel } from "./i18n";
 import { getPictogramUrl } from "./aacPictograms";
-import { listCategories, subscribeCategories } from "./customCategories";
+import { categoryPictureFor, listCategories, subscribeCategories } from "./customCategories";
 
 /**
  * Next-word suggestions for the sentence strip (like a keyboard's predictive
@@ -230,6 +230,73 @@ export function searchWords(partial: string, lang: LanguageCode, max = 14): Cust
   const vocab = new Set([...Object.keys(RULES), ...Object.values(RULES).flat()]);
   for (const word of vocab) {
     if (word.startsWith(q)) add(word, pictogramTile(word, wordLabel(word, lang) || word));
+  }
+  return hits;
+}
+
+export interface CategorySearchHit {
+  category: CustomCategory;
+  name: string;
+  parentName?: string;
+  path: string[];
+  imageUri?: string;
+}
+
+/** Categories and sub-categories matching what the child is typing ("food" -> Food and Drinks, "fruit" -> Fruits). */
+export function searchCategories(partial: string, lang: LanguageCode, max = 12): CategorySearchHit[] {
+  const q = partial.trim().toLowerCase();
+  if (!q) return [];
+  const all = listCategories();
+  const byId = new Map(all.map((c) => [c.id, c]));
+
+  const buildPath = (cat: CustomCategory): string[] | null => {
+    const ids: string[] = [];
+    let cur: CustomCategory | undefined = cat;
+    const guard = new Set<string>();
+    while (cur) {
+      if (cur.hidden || guard.has(cur.id)) return null;
+      guard.add(cur.id);
+      ids.unshift(cur.id);
+      cur = cur.parentCategoryId ? byId.get(cur.parentCategoryId) : undefined;
+    }
+    return ids;
+  };
+
+  const hits: CategorySearchHit[] = [];
+  const seen = new Set<string>();
+  const add = (cat: CustomCategory, path: string[]) => {
+    if (seen.has(cat.id) || hits.length >= max) return;
+    seen.add(cat.id);
+    const parent = cat.parentCategoryId ? byId.get(cat.parentCategoryId) : undefined;
+    hits.push({
+      category: cat,
+      name: wordLabel(cat.name, lang) || cat.name,
+      parentName: parent ? wordLabel(parent.name, lang) || parent.name : undefined,
+      path,
+      imageUri: categoryPictureFor(cat).uri,
+    });
+  };
+
+  // Top-level categories first within each match tier, then sub-categories
+  const ordered = [...all].sort((a, b) => Number(!!a.parentCategoryId) - Number(!!b.parentCategoryId));
+
+  for (const pass of ["exact", "prefix", "contains"] as const) {
+    for (const cat of ordered) {
+      if (seen.has(cat.id) || hits.length >= max) continue;
+      if (cat.hidden || !cat.name?.trim()) continue;
+      const rawEn = (cat.seedName || canonicalWordEn(cat.name) || cat.name).trim().toLowerCase();
+      const shown = (wordLabel(cat.name, lang) || cat.name).trim().toLowerCase();
+      const names = [rawEn, shown];
+      const ok =
+        pass === "exact"
+          ? names.some((n) => n === q)
+          : pass === "prefix"
+            ? names.some((n) => n.startsWith(q) || n.split(/[\s,/&-]+/).some((part) => part.startsWith(q)))
+            : names.some((n) => n.includes(q));
+      if (!ok) continue;
+      const path = buildPath(cat);
+      if (path) add(cat, path);
+    }
   }
   return hits;
 }

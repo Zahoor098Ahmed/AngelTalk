@@ -29,6 +29,7 @@ import verbsBtoZPictures from "./verbsBtoZPictures";
 import verbScreenshotFixes from "./verbScreenshotFixes";
 import sportsAndFitnessPictures from "./sportsAndFitnessPictures.json";
 import cardPictureRepairs from "./cardPictureRepairs";
+import eatPicture from "./eatPicture.json";
 
 const pictures: Record<string, string> = Object.assign({}, part0, part1, part2, part3, part4, part5, vehiclePictures, breadPictures, condimentPictures, dairyPictures, drinkPictures, fruitPictures, meatAndFishPictures, cookedFoodPictures, nutsSoupsSweetsVegetablesPictures, animalPictures, hygienePictures, everydayPictures, clarityPictures);
 Object.assign(pictures, kitchenPictures, requestedPictures, peoplePrepositions, peoplePronouns, peopleSchool, peopleVerbA);
@@ -44,5 +45,13 @@ for (const [word, picture] of Object.entries(cardPictureRepairs)) {
 }
 for (const [word, picture] of Object.entries({ ...breadPictures, ...condimentPictures, ...dairyPictures, ...drinkPictures, ...fruitPictures })) {
   pictures[`food and drinks::${word}`] = picture;
+}
+for (const form of ["eat", "eats", "ate", "eaten", "eating"]) {
+  pictures[form] = eatPicture.eat;
+}
+for (const key of Object.keys(pictures)) {
+  if (/::(eat|eats|ate|eaten|eating)$/i.test(key)) {
+    pictures[key] = eatPicture.eat;
+  }
 }
 export default pictures;
