@@ -1,6 +1,6 @@
-﻿import { imageContentBounds } from "./imageContentBounds";
+import { imageContentBounds } from "./imageContentBounds";
 
-const CACHE_LIMIT = 256;
+const CACHE_LIMIT = 80;
 const cache = new Map<string, Promise<string>>();
 const finished = new WeakMap<Promise<string>, string>();
 
@@ -167,13 +167,15 @@ export function normalizeWordImage(uri: string, crisp: boolean | "detail" = fals
         img.onload = null; img.onerror = null;
         active--; resolve(result); pump();
       };
-      const timer = setTimeout(() => finish(uri), 12000);
+      const timer = setTimeout(() => finish(uri), 4500);
       // Public symbol CDNs allow CORS. If a custom host does not, retain the original image.
       if (/^https?:/i.test(uri)) img.crossOrigin = "anonymous";
       img.onload = () => {
+        let scan: HTMLCanvasElement | null = null;
+        let output: HTMLCanvasElement | null = null;
         try {
           const scale = Math.min(1, 512 / Math.max(img.naturalWidth, img.naturalHeight));
-          const scan = document.createElement("canvas");
+          scan = document.createElement("canvas");
           scan.width = Math.max(1, Math.round(img.naturalWidth * scale));
           scan.height = Math.max(1, Math.round(img.naturalHeight * scale));
           const ctx = scan.getContext("2d", { willReadFrequently: true });
@@ -198,10 +200,10 @@ export function normalizeWordImage(uri: string, crisp: boolean | "detail" = fals
           const unchangedBounds = bounds.width === scan.width && bounds.height === scan.height;
           if (!transparentBackground && !softenRed && !sharpen && unchangedBounds) return finish(uri);
 
-          // Render small originals at enough resolution for large tiles and high-DPI screens.
-          const sharpenTarget = focusDetail ? 512 : 1024;
-          const fit = sharpen ? Math.max(1, Math.min(4, sharpenTarget / longestSide)) : Math.min(1, 2048 / longestSide);
-          const output = document.createElement("canvas");
+          // Cap normalized tiles to 512px so memory stays flat even during 24/7 continuous browsing.
+          const sharpenTarget = 512;
+          const fit = sharpen ? Math.max(1, Math.min(3, sharpenTarget / longestSide)) : Math.min(1, 768 / longestSide);
+          output = document.createElement("canvas");
           output.width = Math.max(1, Math.round(sourceWidth * fit));
           output.height = Math.max(1, Math.round(sourceHeight * fit));
           const out = output.getContext("2d");
@@ -249,9 +251,14 @@ export function normalizeWordImage(uri: string, crisp: boolean | "detail" = fals
             sharpenRaster(out, width, height, Math.max(1, Math.round(radius)), focusDetail);
           }
           if (transparentBackground) clearWhiteBorder(out, width, height);
-          finish(output.toDataURL("image/png"));
+          const webp = output.toDataURL("image/webp", 0.9);
+          finish(webp.startsWith("data:image/webp") ? webp : output.toDataURL("image/png"));
         } catch {
           finish(uri);
+        } finally {
+          // Immediately free GPU/RAM canvas backing stores so continuous browsing never accumulates memory.
+          if (scan) { scan.width = 0; scan.height = 0; }
+          if (output) { output.width = 0; output.height = 0; }
         }
       };
       img.onerror = () => finish(uri);

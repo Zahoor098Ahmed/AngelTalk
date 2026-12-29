@@ -27,6 +27,7 @@ import {
   cleanAndDeduplicateCategories,
   ensureBoardLanguage,
   setCategoryWordOrder,
+  sortCategoryWords,
   setSeedLanguage, verbFolderLetter, isNaturalOrderCategory } from "../modules/customCategories";
 import { getPictogramUrl } from "../modules/aacPictograms";
 import { searchImages } from "../modules/imageSearch";
@@ -88,6 +89,7 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
   const [cats, setCats] = useState<CustomCategory[]>([]);
   const [selectedShelfId, setSelectedShelfId] = useState<string | null>(null);
   const [selectedSubCatId, setSelectedSubCatId] = useState<string | null>(null);
+  const [shelfSearch, setShelfSearch] = useState("");
   const [wordSearch, setWordSearch] = useState("");
   const [tick, setTick] = useState(0);
 
@@ -443,18 +445,58 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
 
   // Sync category sort order preference
   useEffect(() => {
-    if (activeCategory?.wordSortOrder) {
-      setWordSortMode(activeCategory.wordSortOrder);
-    }
+    setWordSortMode(activeCategory?.wordSortOrder ?? "alphabetical");
   }, [activeCategory?.id, activeCategory?.wordSortOrder]);
 
   function handleToggleWordOrder(mode: "alphabetical" | "as-spoken") {
     setWordSortMode(mode);
     if (activeCategory) {
       setCategoryWordOrder(activeCategory.id, mode);
+      if (!selectedSubCatId && subCats.length > 0) {
+        for (const sc of subCats) {
+          setCategoryWordOrder(sc.id, mode);
+        }
+      }
       refresh();
     }
   }
+
+  // Filtered shelves & sub-categories for the Shelves search box (desktop + mobile)
+  const shelfSearchResults = useMemo(() => {
+    const q = shelfSearch.trim().toLowerCase();
+    const allSubsFor = (shelfId: string): CustomCategory[] => {
+      const direct = childCategories(shelfId);
+      const out: CustomCategory[] = [];
+      for (const sc of direct) {
+        out.push(sc);
+        for (const nested of childCategories(sc.id)) out.push(nested);
+      }
+      return out;
+    };
+    const matches = (c: CustomCategory) => {
+      const raw = (c.name || "").toLowerCase();
+      const loc = (wordLabel(c.name, lang) || "").toLowerCase();
+      return raw.includes(q) || loc.includes(q);
+    };
+    if (!q) {
+      return {
+        isSearching: false,
+        shelves: cats.map((cat) => ({ cat, matchedSubs: [] as CustomCategory[], catMatched: true })),
+        flatMatchedSubs: [] as { shelf: CustomCategory; sub: CustomCategory }[],
+      };
+    }
+    const shelves: { cat: CustomCategory; matchedSubs: CustomCategory[]; catMatched: boolean }[] = [];
+    const flatMatchedSubs: { shelf: CustomCategory; sub: CustomCategory }[] = [];
+    for (const cat of cats) {
+      const catMatched = matches(cat);
+      const matchedSubs = allSubsFor(cat.id).filter(matches);
+      if (catMatched || matchedSubs.length > 0) {
+        shelves.push({ cat, matchedSubs, catMatched });
+        for (const sub of matchedSubs) flatMatchedSubs.push({ shelf: cat, sub });
+      }
+    }
+    return { isSearching: true, shelves, flatMatchedSubs };
+  }, [cats, shelfSearch, lang, tick]);
 
   // Filtered words in active category
   const displayWords = useMemo(() => {
@@ -486,13 +528,8 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
             (w.phrase && w.phrase.toLowerCase().includes(q))
         );
 
-    const isNatural = activeCategory ? isNaturalOrderCategory(activeCategory.seedName || activeCategory.name) : false;
-    if (wordSortMode === "alphabetical" && !isNatural) {
-      return [...filtered].sort((a, b) => (a.label || "").localeCompare(b.label || "", undefined, { sensitivity: "base" }));
-    } else {
-      return [...filtered].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-    }
-  }, [activeCategory, selectedSubCatId, subCats, wordSearch, wordSortMode, tick]);
+    return sortCategoryWords(filtered, wordSortMode, lang);
+  }, [activeCategory, selectedSubCatId, subCats, wordSearch, wordSortMode, lang, tick]);
 
   // Auto-detect verb forms for single word modal
   const detectedVerbForms = useMemo(() => {
@@ -790,7 +827,7 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
 
   function handleShelfVoiceInput(rawText: string) {
     if (!rawText.trim()) return;
-    const parsed = parseVoiceCategoryCommand(rawText);
+    const parsed = parseVoiceCategoryCommand(rawText, { forceIntent: "category" });
     const items = parsed.items.length > 0 ? parsed.items : [parsed.cleanName];
     setNewShelfName(items.join(", "));
     if (parsed.icon && (!newShelfIcon || newShelfIcon === "💬")) {
@@ -828,7 +865,7 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
 
   function handleSubCatVoiceInput(rawText: string) {
     if (!rawText.trim()) return;
-    const parsed = parseVoiceCategoryCommand(rawText);
+    const parsed = parseVoiceCategoryCommand(rawText, { forceIntent: "subcategory" });
     const items = parsed.items.length > 0 ? parsed.items : [parsed.cleanName];
     setSubCatName(items.join(", "));
   }
@@ -860,7 +897,7 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
 
   function handleWordVoiceInput(rawText: string) {
     if (!rawText.trim()) return;
-    const parsed = parseVoiceCategoryCommand(rawText);
+    const parsed = parseVoiceCategoryCommand(rawText, { forceIntent: "words" });
     const items = parsed.items.length > 0 ? parsed.items : [parsed.cleanName];
     setNewWordText(items.join(", "));
     if (items.length === 1) {
@@ -1449,7 +1486,8 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
 
   function handleBulkVoiceInput(rawText: string, target: "words" | "shelves" | "subcats") {
     if (!rawText.trim()) return;
-    const parsed = parseVoiceCategoryCommand(rawText);
+    const forceIntent = target === "words" ? "words" : target === "subcats" ? "subcategory" : "category";
+    const parsed = parseVoiceCategoryCommand(rawText, { forceIntent });
     const items = parsed.items.length > 0 ? parsed.items : [parsed.cleanName];
     const formatted = items.join(", ");
     if (target === "words") {
@@ -1848,13 +1886,41 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                 <Text style={[styles.sidebarSub, isRtl && { textAlign: "right" }]}>{t("shelvesSub", lang)}</Text>
               </View>
 
+              {/* Search Categories & Sub-categories */}
+              <View style={styles.shelfSearchWrap}>
+                <Ionicons name="search" size={15} color="#8A9590" />
+                <TextInput
+                  value={shelfSearch}
+                  onChangeText={setShelfSearch}
+                  placeholder={lang === "ar-SA" ? "ابحث في الفئات..." : lang === "ur-PK" ? "کیٹیگری تلاش کریں..." : "Search categories & sub-categories..."}
+                  placeholderTextColor="#8A9590"
+                  style={styles.shelfSearchInput}
+                />
+                {shelfSearch ? (
+                  <Pressable onPress={() => setShelfSearch("")} hitSlop={6}>
+                    <Ionicons name="close-circle" size={16} color="#8A9590" />
+                  </Pressable>
+                ) : null}
+              </View>
+
               <ScrollView
                 style={styles.shelfListScroll}
                 contentContainerStyle={styles.shelfList}
                 showsVerticalScrollIndicator={false}
               >
-                {cats.map((cat) => {
+                {shelfSearchResults.shelves.length === 0 ? (
+                  <View style={{ paddingVertical: 20, alignItems: "center" }}>
+                    <Text style={{ fontSize: 12.5, color: "#7C8A84", fontWeight: "600" }}>
+                      No matching categories or sub-categories
+                    </Text>
+                  </View>
+                ) : (
+                shelfSearchResults.shelves.map(({ cat, matchedSubs }) => {
                   const isActive = currentShelf?.id === cat.id;
+                  const subsToRender = shelfSearchResults.isSearching
+                    ? (matchedSubs.length > 0 ? matchedSubs : isActive ? subCats : [])
+                    : subCats;
+                  const showSubs = shelfSearchResults.isSearching ? subsToRender.length > 0 : isActive;
                   return (
                     <View key={cat.id}>
                       <Pressable
@@ -1942,17 +2008,20 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                         </View>
                       </Pressable>
 
-                      {/* Nested Sub-Categories under active shelf in sidebar */}
-                      {isActive && (
+                      {/* Nested Sub-Categories under active or search-matched shelf in sidebar */}
+                      {showSubs && (
                         <View style={styles.sidebarSubCatList}>
-                          {subCats.map((sc) => {
+                          {subsToRender.map((sc) => {
                             const isSubActive = selectedSubCatId === sc.id;
                             const subLetter = verbFolderLetter(sc);
                             const subPicUri = !subLetter ? categoryPictureFor(sc).uri : undefined;
                             return (
                               <Pressable
                                 key={sc.id}
-                                onPress={() => setSelectedSubCatId(sc.id)}
+                                onPress={() => {
+                                  setSelectedShelfId(cat.id);
+                                  setSelectedSubCatId(sc.id);
+                                }}
                                 style={[
                                   styles.sidebarSubCatRow,
                                   isSubActive && styles.sidebarSubCatRowActive,
@@ -2022,21 +2091,24 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                             );
                           })}
 
-                          <Pressable
-                            onPress={() => {
-                              setSubCatName("");
-                              setSubCatOpen(true);
-                            }}
-                            style={styles.sidebarAddSubCatRow}
-                          >
-                            <Ionicons name="add" size={17} color="#235E50" />
-                            <Text style={styles.sidebarAddSubCatText}>{t("addSubCategorySidebar", lang)}</Text>
-                          </Pressable>
+                          {isActive && (
+                            <Pressable
+                              onPress={() => {
+                                setSubCatName("");
+                                setSubCatOpen(true);
+                              }}
+                              style={styles.sidebarAddSubCatRow}
+                            >
+                              <Ionicons name="add" size={17} color="#235E50" />
+                              <Text style={styles.sidebarAddSubCatText}>{t("addSubCategorySidebar", lang)}</Text>
+                            </Pressable>
+                          )}
                         </View>
                       )}
                     </View>
                   );
-                })}
+                })
+                )}
               </ScrollView>
 
               <Pressable
@@ -2334,12 +2406,29 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                 </Pressable>
               </View>
 
+              {/* Mobile Search Categories & Sub-categories */}
+              <View style={[styles.shelfSearchWrap, { marginBottom: 8 }]}>
+                <Ionicons name="search" size={15} color="#8A9590" />
+                <TextInput
+                  value={shelfSearch}
+                  onChangeText={setShelfSearch}
+                  placeholder={lang === "ar-SA" ? "ابحث في الفئات..." : lang === "ur-PK" ? "کیٹیگری تلاش کریں..." : "Search categories & sub-categories..."}
+                  placeholderTextColor="#8A9590"
+                  style={styles.shelfSearchInput}
+                />
+                {shelfSearch ? (
+                  <Pressable onPress={() => setShelfSearch("")} hitSlop={6}>
+                    <Ionicons name="close-circle" size={16} color="#8A9590" />
+                  </Pressable>
+                ) : null}
+              </View>
+
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.mobileShelvesRow}
               >
-                {cats.map((cat) => {
+                {shelfSearchResults.shelves.map(({ cat }) => {
                   const isActive = currentShelf?.id === cat.id;
                   return (
                     <Pressable
@@ -2383,6 +2472,44 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                   );
                 })}
               </ScrollView>
+
+              {shelfSearchResults.isSearching && shelfSearchResults.flatMatchedSubs.length > 0 && (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={[styles.mobileShelvesRow, { marginTop: 6 }]}
+                >
+                  {shelfSearchResults.flatMatchedSubs.map(({ shelf, sub }) => {
+                    const isSubActive = selectedSubCatId === sub.id;
+                    const subPicUri = !verbFolderLetter(sub) ? categoryPictureFor(sub).uri : undefined;
+                    return (
+                      <Pressable
+                        key={sub.id}
+                        onPress={() => {
+                          setSelectedShelfId(shelf.id);
+                          setSelectedSubCatId(sub.id);
+                        }}
+                        style={[
+                          styles.subCatTabPill,
+                          isSubActive && styles.subCatTabPillActive,
+                        ]}
+                      >
+                        {subPicUri ? (
+                          <SmartImage
+                            source={{ uri: subPicUri }}
+                            style={{ width: 18, height: 18, borderRadius: 4, resizeMode: "contain", backgroundColor: "#FFFFFF" }}
+                          />
+                        ) : (
+                          <Text style={styles.subCatTabIcon}>{verbFolderLetter(sub) ?? (sub.icon || "📁")}</Text>
+                        )}
+                        <Text style={[styles.subCatTabPillText, isSubActive && styles.subCatTabPillTextActive]}>
+                          {wordLabel(sub.name, lang) || sub.name}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              )}
             </View>
 
             {/* Selected Shelf Words Card */}
@@ -5217,6 +5344,24 @@ const styles = StyleSheet.create({
     color: "#7A8580",
     marginTop: 4,
     lineHeight: 16,
+  },
+  shelfSearchWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    backgroundColor: "#F6F8F7",
+    borderWidth: 1,
+    borderColor: "#E0E7E4",
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    marginBottom: 10,
+  },
+  shelfSearchInput: {
+    flex: 1,
+    fontSize: 13,
+    color: "#1A3830",
+    padding: 0,
   },
   shelfListScroll: {
     flex: 1,

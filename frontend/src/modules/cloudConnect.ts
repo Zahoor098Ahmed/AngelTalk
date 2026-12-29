@@ -303,7 +303,8 @@ export function syncNow(): Promise<void> {
     again = true;
     return running;
   }
-  running = syncOnce()
+  const timeout = new Promise<void>((resolve) => setTimeout(resolve, 20_000));
+  running = Promise.race([syncOnce(), timeout])
     .catch((e) => console.warn("[cloud] sync deferred:", e instanceof Error ? e.message : e))
     .finally(() => {
       running = null;

@@ -3875,18 +3875,40 @@ export function addWordsBulk(
   });
 }
 
-/** Set word sorting preference for a category ('alphabetical' or 'as-spoken') */
+/** Sort words according to the category's chosen mode without destroying original w.order. */
+export function sortCategoryWords(
+  words: CustomWord[],
+  orderMode: "alphabetical" | "as-spoken" | undefined,
+  lang?: Parameters<typeof wordLabel>[1],
+): CustomWord[] {
+  if (orderMode === "alphabetical") {
+    return [...words].sort((a, b) => {
+      const la = (lang ? wordLabel(a.label, lang) : a.label) || a.label || "";
+      const lb = (lang ? wordLabel(b.label, lang) : b.label) || b.label || "";
+      return la.localeCompare(lb, undefined, { sensitivity: "base", numeric: true });
+    });
+  }
+  if (orderMode === "as-spoken") {
+    return [...words].sort((a, b) => {
+      const aSpoken = (a.lastUsedAt || 0) > 0 || (a.useCount || 0) > 0;
+      const bSpoken = (b.lastUsedAt || 0) > 0 || (b.useCount || 0) > 0;
+      if (aSpoken !== bSpoken) return aSpoken ? -1 : 1;
+      if (aSpoken && bSpoken) {
+        const byRecent = (b.lastUsedAt || 0) - (a.lastUsedAt || 0);
+        if (byRecent !== 0) return byRecent;
+        const byCount = (b.useCount || 0) - (a.useCount || 0);
+        if (byCount !== 0) return byCount;
+      }
+      return (a.order ?? 0) - (b.order ?? 0);
+    });
+  }
+  return [...words].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+}
+
+/** Set word sorting preference for a category ('alphabetical' or 'as-spoken') without overwriting original w.order */
 export function setCategoryWordOrder(catId: string, orderMode: "alphabetical" | "as-spoken") {
   return mutate(catId, (c) => {
     c.wordSortOrder = orderMode;
-    if (orderMode === "alphabetical") {
-      c.words = sortWordsForCategory(c.words, c.name);
-    } else {
-      c.words = [...c.words].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-    }
-    c.words.forEach((w, i) => {
-      w.order = i;
-    });
   });
 }
 

@@ -1,14 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
-import { View, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions } from "react-native";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { View, Pressable, ScrollView, FlatList, StyleSheet, TextInput, useWindowDimensions } from "react-native";
 import Text from "./AppText";
 import { Ionicons } from "@expo/vector-icons";
 import SmartImage from "./SmartImage";
+import MultiCountView from "./MultiCountView";
+import { chipImageRepeatCount } from "../modules/nounForms";
 import { useSettings } from "../context/SettingsContext";
 import { t, wordLabel, canonicalWordEn } from "../modules/i18n";
 import { getPictogramUrl } from "../modules/aacPictograms";
 import { resolveBoardWordPictureUri } from "../modules/boardPictureLoading";
 import { searchCategories, searchWords, tileForText, type CategorySearchHit } from "../modules/wordPrediction";
-import { playSentence, stopSentence, type SpokenWord } from "../modules/audio";
+import { playSentence, playWord, stopSentence, type SpokenWord } from "../modules/audio";
 import { selectFeedback, tapFeedback } from "../modules/haptics";
 import { formatSentenceChipLabel, getStoredSentence, storeSentence } from "../modules/sentenceStore";
 import { areCategoriesLoaded, ensureCategoriesLoaded, subscribeCategories } from "../modules/customCategories";
@@ -20,6 +22,92 @@ interface Chip extends SpokenWord {
   emoji: string;
   imageUri?: string;
 }
+
+const HomeChipItem = memo(function HomeChipItem({
+  chip,
+  idx,
+  repeatCount,
+  imgSize,
+  phone,
+  tablet,
+  short,
+  labelText,
+  onRemove,
+}: {
+  chip: Chip;
+  idx: number;
+  repeatCount: number;
+  imgSize: number;
+  phone: boolean;
+  tablet: boolean;
+  short: boolean;
+  labelText: string;
+  onRemove: (idx: number) => void;
+}) {
+  const outsideParen = (chip.label || "").trim().replace(/\s*\([^)]*\)\s*$/, "").trim();
+  const leadSymbol = outsideParen.split(/\s*-\s*/)[0].trim();
+  const isLetterOrNum =
+    /^([a-zA-Z\u00C0-\u017F\u0621-\u064A\u0679-\u06D3]|\d{1,3}|[\u0660-\u0669\u06F0-\u06F9]{1,3}|\d{1,2}(st|nd|rd|th))$/i.test(leadSymbol) &&
+    ["🔡", "🔠", "🔤", "🔢", "🇫🇷", "🇪🇸", "🇩🇪", "🇸🇦", "🇵🇰"].includes(chip.emoji || "");
+  const showGlyph = isLetterOrNum || (!chip.imageUri && /^([a-z]|\d{1,3})$/i.test((chip.label || "").trim()));
+  const glyphText = isLetterOrNum ? leadSymbol : (chip.label || "").trim();
+  const glyphColor =
+    chip.emoji === "🇩🇪"
+      ? "#b45309"
+      : chip.emoji === "🇫🇷"
+      ? "#1d4ed8"
+      : chip.emoji === "🇪🇸"
+      ? "#be123c"
+      : chip.emoji === "🇸🇦"
+      ? "#047857"
+      : chip.emoji === "🇵🇰"
+      ? "#166534"
+      : "#2f5fb3";
+
+  return (
+    <View
+      style={[
+        styles.card,
+        phone && { width: 78, height: 90 },
+        tablet && (short ? { width: 60, height: 62, marginRight: 6 } : { width: 72, height: 78, marginRight: 8 }),
+      ]}
+    >
+      <View style={styles.cardMedia}>
+        <MultiCountView
+          count={repeatCount}
+          size={imgSize}
+          renderItem={(itemSize) =>
+            showGlyph ? (
+              <Text
+                style={{
+                  fontSize: Math.round(itemSize * (glyphText.length >= 3 ? 0.42 : glyphText.length === 2 ? 0.56 : 0.72)),
+                  fontWeight: "900",
+                  color: glyphColor,
+                  textAlign: "center",
+                }}
+              >
+                {glyphText}
+              </Text>
+            ) : chip.imageUri ? (
+              <SmartImage source={{ uri: chip.imageUri }} style={{ width: itemSize, height: itemSize }} resizeMode="contain" />
+            ) : (
+              <Text style={{ fontSize: itemSize * 0.6 }}>{chip.emoji}</Text>
+            )
+          }
+        />
+      </View>
+      <Text style={[styles.cardText, (phone || tablet) && { fontSize: 11.5 }]} numberOfLines={1}>{labelText}</Text>
+      <Pressable
+        onPress={() => onRemove(idx)}
+        style={styles.cardClose}
+        hitSlop={{ top: 8, left: 8, right: 8, bottom: 8 }}
+        accessibilityLabel={`Remove ${labelText}`}
+      >
+        <Ionicons name="close" size={12} color="#ffffff" />
+      </Pressable>
+    </View>
+  );
+});
 
 interface Props {
   onOpenCategory?: (categoryId: string) => void;
@@ -81,6 +169,22 @@ export default function HomeSentenceBar({ onOpenCategory }: Props) {
   function addWords(words: CustomWord[]) {
     if (words.length === 0) return;
     setSentence((prev) => [...prev, ...words.map((w, i) => toChip(w, prev.length + i))]);
+    if (words.length === 1) {
+      const w = words[0];
+      void playWord(
+        { label: w.label, phrase: w.phrase, emoji: w.emoji, audioUri: w.audioUri, useTextToSpeech: w.useTextToSpeech },
+        lang,
+        settings.speechRate,
+        settings.voiceType || "boy",
+      );
+    } else {
+      void playSentence(
+        words.map((w) => ({ label: w.label, phrase: w.phrase, audioUri: w.audioUri, useTextToSpeech: w.useTextToSpeech })),
+        lang,
+        settings.speechRate,
+        settings.voiceType || "boy",
+      );
+    }
   }
 
   function onTypeChange(v: string) {
@@ -119,6 +223,20 @@ export default function HomeSentenceBar({ onOpenCategory }: Props) {
     }
   }
 
+  const listRef = useRef<FlatList<Chip>>(null);
+  const prevLenRef = useRef(sentence.length);
+  useEffect(() => {
+    if (sentence.length > prevLenRef.current) {
+      listRef.current?.scrollToEnd({ animated: false });
+    }
+    prevLenRef.current = sentence.length;
+  }, [sentence.length]);
+
+  const handleRemoveChip = useCallback((idx: number) => {
+    tapFeedback();
+    setSentence((prev) => prev.filter((_, i) => i !== idx));
+  }, []);
+
   const empty = sentence.length === 0;
   const imgSize = phone ? 54 : short ? 36 : tablet ? 48 : 76;
   const placeholder =
@@ -128,48 +246,46 @@ export default function HomeSentenceBar({ onOpenCategory }: Props) {
     <View>
       <View style={[styles.bar, phone && { minHeight: 96, paddingVertical: 6 }, tablet && styles.barTablet]}>
       <View style={tablet ? styles.innerTablet : { flex: 1 }}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={tablet ? { flex: 1.5 } : undefined}
-          contentContainerStyle={styles.scroll}
-          keyboardShouldPersistTaps="handled"
-        >
-          {empty ? (
+        {empty ? (
+          <View style={[styles.scroll, tablet && { flex: 1.5 }]}>
             <View style={[styles.placeholderWrap, tablet && { paddingVertical: 8 }]}>
               <Ionicons name="chatbubbles-outline" size={20} color={colors.textLight} />
               <Text style={styles.placeholder}>{t("buildSentence", lang)}</Text>
             </View>
-          ) : (
-            sentence.map((c, idx) => (
-              <View
-                key={c.id}
-                style={[
-                  styles.card,
-                  phone && { width: 78, height: 90 },
-                  tablet && (short ? { width: 60, height: 62, marginRight: 6 } : { width: 72, height: 78, marginRight: 8 }),
-                ]}
-              >
-                <View style={styles.cardMedia}>
-                  {c.imageUri ? (
-                    <SmartImage source={{ uri: c.imageUri }} style={{ width: imgSize, height: imgSize }} resizeMode="contain" />
-                  ) : (
-                    <Text style={{ fontSize: imgSize * 0.6 }}>{c.emoji}</Text>
-                  )}
-                </View>
-                <Text style={[styles.cardText, (phone || tablet) && { fontSize: 11.5 }]} numberOfLines={1}>{formatSentenceChipLabel(wordLabel(c.label, lang), idx)}</Text>
-                <Pressable
-                  onPress={() => { tapFeedback(); setSentence((prev) => prev.filter((_, i) => i !== idx)); }}
-                  style={styles.cardClose}
-                  hitSlop={{ top: 8, left: 8, right: 8, bottom: 8 }}
-                  accessibilityLabel={`Remove ${wordLabel(c.label, lang)}`}
-                >
-                  <Ionicons name="close" size={12} color="#ffffff" />
-                </Pressable>
-              </View>
-            ))
-          )}
-        </ScrollView>
+          </View>
+        ) : (
+          <FlatList
+            ref={listRef}
+            data={sentence}
+            horizontal
+            keyExtractor={(item) => item.id}
+            showsHorizontalScrollIndicator={false}
+            style={tablet ? { flex: 1.5 } : undefined}
+            contentContainerStyle={styles.scroll}
+            keyboardShouldPersistTaps="handled"
+            initialNumToRender={10}
+            maxToRenderPerBatch={8}
+            windowSize={5}
+            removeClippedSubviews
+            getItemLayout={(_data, index) => {
+              const slotW = phone ? 88 : tablet ? (short ? 66 : 80) : 114;
+              return { length: slotW, offset: slotW * index, index };
+            }}
+            renderItem={({ item: c, index: idx }) => (
+              <HomeChipItem
+                chip={c}
+                idx={idx}
+                repeatCount={chipImageRepeatCount(sentence, idx)}
+                imgSize={imgSize}
+                phone={phone}
+                tablet={tablet}
+                short={short}
+                labelText={formatSentenceChipLabel(wordLabel(c.label, lang), idx)}
+                onRemove={handleRemoveChip}
+              />
+            )}
+          />
+        )}
         <View style={[styles.typeRow, phone && { paddingVertical: 4, minHeight: 40 }, tablet && styles.typeRowTablet]}>
           <Ionicons name="search" size={20} color={colors.textLight} />
           <TextInput
@@ -184,11 +300,14 @@ export default function HomeSentenceBar({ onOpenCategory }: Props) {
             returnKeyType="done"
             blurOnSubmit={false}
           />
-          {typed.trim() ? (
-            <Pressable onPress={submitTyped} style={styles.addBtn} accessibilityLabel="Add typed word">
-              <Ionicons name="add" size={18} color="#ffffff" />
-            </Pressable>
-          ) : null}
+          <Pressable
+            onPress={submitTyped}
+            disabled={!typed.trim()}
+            style={[styles.addBtn, !typed.trim() && { opacity: 0.4 }]}
+            accessibilityLabel="Add typed word"
+          >
+            <Ionicons name="add" size={18} color="#ffffff" />
+          </Pressable>
         </View>
       </View>
       <View style={[styles.actions, phone && { flexDirection: "column", gap: 6, marginLeft: 6 }]}>
@@ -212,7 +331,13 @@ export default function HomeSentenceBar({ onOpenCategory }: Props) {
       </View>
 
       {(mainCategoryHits.length > 0 || subCategoryHits.length > 0 || wordHits.length > 0) && (
-        <View style={styles.resultsBox}>
+        <ScrollView
+          style={[styles.resultsBox, { maxHeight: Math.max(240, height - (phone ? 245 : 200)) }]}
+          contentContainerStyle={{ paddingBottom: 14 }}
+          showsVerticalScrollIndicator
+          keyboardShouldPersistTaps="handled"
+          nestedScrollEnabled
+        >
           {mainCategoryHits.length > 0 && (
             <View style={{ marginBottom: subCategoryHits.length > 0 || wordHits.length > 0 ? 8 : 0 }}>
               <View style={styles.resultHeader}>
@@ -319,7 +444,7 @@ export default function HomeSentenceBar({ onOpenCategory }: Props) {
               </View>
             </View>
           )}
-        </View>
+        </ScrollView>
       )}
     </View>
   );

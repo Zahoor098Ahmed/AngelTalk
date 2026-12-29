@@ -35,12 +35,16 @@ let pendingStop: Promise<unknown> = Promise.resolve();
  * so a big redraw (a long folder, the sentence strip) can never hold a word back.
  */
 let sentWaiters: (() => void)[] = [];
+let lastSpeechSentAt = 0;
 function markSpeechSent(): void {
+  lastSpeechSentAt = Date.now();
   const waiting = sentWaiters;
   sentWaiters = [];
   waiting.forEach((f) => f());
 }
 export function whenSpeechSent(maxWaitMs = 250): Promise<void> {
+  // If speech was already handed to the engine synchronously during this tap, resolve immediately (0ms)!
+  if (Date.now() - lastSpeechSentAt < 50) return Promise.resolve();
   return new Promise((resolve) => {
     sentWaiters.push(resolve);
     setTimeout(resolve, maxWaitMs);
@@ -48,31 +52,147 @@ export function whenSpeechSent(maxWaitMs = 250): Promise<void> {
 }
 /** counts stops: a word asked for before the latest stop is old (a newer tap came) and is not spoken */
 let stopCount = 0;
+let speechActive = false;
+let stopInFlight = false;
+let webJustCancelledAt = 0;
+
 export function stopPhoneSpeech(): Promise<unknown> {
   stopCount += 1;
+  if (Platform.OS === "web") {
+    speechActive = false;
+    stopInFlight = false;
+    try {
+      if (typeof window !== "undefined" && window.speechSynthesis) {
+        // Only cancel if actually speaking/pending — calling cancel() when idle triggers Chrome's reset lag.
+        if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+          window.speechSynthesis.cancel();
+          webJustCancelledAt = Date.now();
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+    pendingStop = Promise.resolve();
+    return pendingStop;
+  }
+  if (!speechActive) {
+    stopInFlight = false;
+    pendingStop = Promise.resolve();
+    return pendingStop;
+  }
+  speechActive = false;
+  stopInFlight = true;
   try {
-    pendingStop = Promise.resolve(Speech.stop()).catch(() => undefined);
+    const stopP = Promise.resolve(Speech.stop()).catch(() => undefined);
+    pendingStop = Promise.race([stopP, new Promise((r) => setTimeout(r, 150))]).finally(() => {
+      stopInFlight = false;
+    });
   } catch {
+    stopInFlight = false;
     pendingStop = Promise.resolve();
   }
   return pendingStop;
 }
-/** Speech.speak, but only after the last stop has really happened. */
-export function speakAfterStop(text: string, options: Speech.SpeechOptions): void {
+
+/** Keep a strong ref to the active browser utterance so Chrome never GCs/stalls it mid-speech. */
+let activeWebUtterance: SpeechSynthesisUtterance | null = null;
+
+/** Cached browser voices, warmed up eagerly and refreshed on voiceschanged. */
+let cachedWebVoices: SpeechSynthesisVoice[] = [];
+export function getWebVoices(): SpeechSynthesisVoice[] {
+  if (Platform.OS !== "web" || typeof window === "undefined" || !window.speechSynthesis) return [];
+  if (cachedWebVoices.length === 0) {
+    cachedWebVoices = window.speechSynthesis.getVoices();
+    if (cachedWebVoices.length === 0 && "onvoiceschanged" in window.speechSynthesis) {
+      window.speechSynthesis.onvoiceschanged = () => {
+        cachedWebVoices = window.speechSynthesis.getVoices();
+      };
+    }
+  }
+  return cachedWebVoices;
+}
+if (Platform.OS === "web" && typeof window !== "undefined" && window.speechSynthesis) {
+  getWebVoices();
+}
+
+/** Speech.speak immediately when idle, or right after an in-flight stop finishes. */
+export function speakAfterStop(text: string, options: Speech.SpeechOptions, webVoiceObj?: SpeechSynthesisVoice): void {
   const askedAt = stopCount;
-  void pendingStop.then(() => {
+  const runSpeak = () => {
     // 50 quick taps: only the newest word speaks, old ones never pile up in the phone's queue
     if (askedAt !== stopCount) {
       options.onStopped?.();
       return;
     }
+    if (Platform.OS === "web" && typeof window !== "undefined" && window.speechSynthesis && typeof SpeechSynthesisUtterance !== "undefined") {
+      try {
+        if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+        const utter = new SpeechSynthesisUtterance(text);
+        if (options.language) utter.lang = options.language;
+        if (typeof options.rate === "number") utter.rate = options.rate;
+        if (typeof options.pitch === "number") utter.pitch = options.pitch;
+        if (typeof options.volume === "number") utter.volume = options.volume;
+        if (webVoiceObj) utter.voice = webVoiceObj;
+        activeWebUtterance = utter;
+        utter.onend = () => {
+          if (activeWebUtterance === utter) activeWebUtterance = null;
+          speechActive = false;
+          options.onDone?.();
+        };
+        utter.onerror = (ev) => {
+          if (activeWebUtterance === utter) activeWebUtterance = null;
+          speechActive = false;
+          if (ev.error === "canceled" || ev.error === "interrupted") {
+            options.onStopped?.();
+          } else {
+            options.onError?.(new Error(ev.error || "speak failed") as never);
+          }
+        };
+        speechActive = true;
+        window.speechSynthesis.speak(utter);
+        markSpeechSent();
+        return;
+      } catch {
+        speechActive = false;
+      }
+    }
+    const wrapped: Speech.SpeechOptions = {
+      ...options,
+      onDone: () => {
+        speechActive = false;
+        options.onDone?.();
+      },
+      onStopped: () => {
+        speechActive = false;
+        options.onStopped?.();
+      },
+      onError: (err) => {
+        speechActive = false;
+        options.onError?.(err);
+      },
+    };
     try {
-      Speech.speak(text, options);
+      speechActive = true;
+      Speech.speak(text, wrapped);
       markSpeechSent();
     } catch {
+      speechActive = false;
       options.onError?.(new Error("speak failed") as never);
     }
-  });
+  };
+  if (Platform.OS === "web") {
+    // On Windows Chrome, speaking on the exact same tick as cancel() can trigger a 2-3s SAPI5 stall;
+    // a tiny 15ms yield ONLY after an active cancel prevents that stall while keeping idle taps 0ms synchronous!
+    if (Date.now() - webJustCancelledAt < 15) {
+      setTimeout(runSpeak, 15);
+    } else {
+      runSpeak();
+    }
+  } else if (!stopInFlight) {
+    runSpeak();
+  } else {
+    void pendingStop.then(runSpeak);
+  }
 }
 /** the recorded clip playing on the phone right now (stopped when another word is tapped) */
 let currentNativeClip: ReturnType<typeof createAudioPlayer> | null = null;
@@ -84,11 +204,13 @@ let stopOnlineClip: (() => void) | null = null;
  * An empty or failed answer is asked again next time.
  */
 let voicesPromise: Promise<Speech.Voice[]> | null = null;
+let cachedPhoneVoices: Speech.Voice[] | null = null;
 export function phoneVoices(): Promise<Speech.Voice[]> {
   if (!voicesPromise) {
     voicesPromise = Speech.getAvailableVoicesAsync()
       .then((v) => {
-        if (!v.length) voicesPromise = null;
+        if (v.length) cachedPhoneVoices = v;
+        else voicesPromise = null;
         return v;
       })
       .catch(() => {
@@ -370,17 +492,25 @@ function playClip(uri: string, rate = 1): Promise<void> {
         const audio = new Audio(uri);
         audio.playbackRate = rate;
         currentPlayingWebAudio = audio;
-        audio.onended = () => {
+        const cleanupWeb = () => {
+          clearTimeout(webTimer);
+          audio.onended = null;
+          audio.onerror = null;
           if (currentPlayingWebAudio === audio) currentPlayingWebAudio = null;
+          try {
+            audio.pause();
+            audio.removeAttribute("src");
+            audio.load();
+          } catch {
+            /* ignore */
+          }
           finish();
         };
-        audio.onerror = () => {
-          if (currentPlayingWebAudio === audio) currentPlayingWebAudio = null;
-          finish();
-        };
-        audio.play().catch(finish);
+        const webTimer = setTimeout(cleanupWeb, 6000);
+        audio.onended = cleanupWeb;
+        audio.onerror = cleanupWeb;
+        audio.play().catch(cleanupWeb);
         markSpeechSent();
-        setTimeout(finish, 6000);
         return;
       } catch {
         finish();
@@ -388,33 +518,48 @@ function playClip(uri: string, rate = 1): Promise<void> {
       }
     }
 
+    if (currentNativeClip) {
+      try {
+        currentNativeClip.pause();
+        currentNativeClip.remove();
+      } catch {
+        /* ignore */
+      }
+      currentNativeClip = null;
+    }
     const player = createAudioPlayer(uri);
     currentNativeClip = player;
+    let sub: { remove?: () => void } | null = null;
+    const cleanupNative = () => {
+      clearTimeout(nativeTimer);
+      sub?.remove?.();
+      sub = null;
+      if (currentNativeClip === player) currentNativeClip = null;
+      try {
+        player.pause();
+        player.remove();
+      } catch {
+        /* ignore */
+      }
+      finish();
+    };
+    const nativeTimer = setTimeout(cleanupNative, 6000);
     try {
       if (rate !== 1) (player as unknown as { setPlaybackRate?: (r: number) => void }).setPlaybackRate?.(rate);
     } catch {
       /* speed is a nicety */
     }
-    const sub = player.addListener("playbackStatusUpdate", (s: AudioStatus) => {
+    sub = player.addListener("playbackStatusUpdate", (s: AudioStatus) => {
       if (s.didJustFinish) {
-        sub?.remove?.();
-        if (currentNativeClip === player) currentNativeClip = null;
-        try {
-          player.remove();
-        } catch {
-          /* ignore */
-        }
-        finish();
+        cleanupNative();
       }
     });
     try {
       player.play();
       markSpeechSent();
     } catch {
-      finish();
+      cleanupNative();
     }
-    // safety timeout so a broken clip never hangs the sentence
-    setTimeout(finish, 6000);
   });
 }
 
@@ -503,7 +648,56 @@ function playNativeClipChecked(uri: string, rate = 1): Promise<boolean> {
   });
 }
 
+const TTS_AUDIO_CACHE_LIMIT = 30;
 const ttsAudioInstanceCache = new Map<string, HTMLAudioElement>();
+
+function setTtsAudioCache(key: string, audio: HTMLAudioElement): void {
+  if (ttsAudioInstanceCache.has(key)) {
+    ttsAudioInstanceCache.delete(key);
+  }
+  ttsAudioInstanceCache.set(key, audio);
+  while (ttsAudioInstanceCache.size > TTS_AUDIO_CACHE_LIMIT) {
+    const oldestKey = ttsAudioInstanceCache.keys().next().value;
+    if (!oldestKey) break;
+    const old = ttsAudioInstanceCache.get(oldestKey);
+    ttsAudioInstanceCache.delete(oldestKey);
+    if (old && old !== currentPlayingWebAudio) {
+      try {
+        old.pause();
+        old.removeAttribute("src");
+        old.load();
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+}
+
+type WebTtsKind = "origin" | "backend" | "direct";
+let preferredWebTtsKind: WebTtsKind | null = null;
+
+function getWebTtsSources(cleanText: string, langCode: "ar" | "ur" | "de" | "fr" | "es" | "en"): { kind: WebTtsKind; url: string }[] {
+  const tl = onlineVoiceFor(cleanText, langCode);
+  const q = encodeURIComponent(cleanText);
+  const origin = typeof window !== "undefined" && window.location?.origin ? window.location.origin : "http://localhost:8081";
+  const isExpoDev = /^https?:\/\/(localhost|127\.0\.0\.1):8081$/i.test(origin);
+  const backendUrl = (process.env.EXPO_PUBLIC_BACKEND_URL || "http://localhost:4000").replace(/\/$/, "");
+  const all: { kind: WebTtsKind; url: string }[] = [
+    ...(!isExpoDev ? [{ kind: "origin" as const, url: `${origin}/api/tts?q=${q}&tl=${tl}` }] : []),
+    { kind: "backend" as const, url: `${backendUrl}/api/tts?q=${q}&tl=${tl}` },
+    { kind: "direct" as const, url: `https://translate.google.com/translate_tts?ie=UTF-8&q=${q}&tl=${tl}&client=gtx` },
+  ];
+  const seen = new Set<string>();
+  const deduped = all.filter((s) => {
+    if (seen.has(s.url)) return false;
+    seen.add(s.url);
+    return true;
+  });
+  if (preferredWebTtsKind) {
+    deduped.sort((a, b) => (a.kind === preferredWebTtsKind ? -1 : b.kind === preferredWebTtsKind ? 1 : 0));
+  }
+  return deduped;
+}
 
 export function preloadTTS(text: string, langCode: "ar" | "ur" | "de" | "fr" | "es" | "en" = "ar"): void {
   if (Platform.OS !== "web" || !text?.trim()) return;
@@ -511,11 +705,11 @@ export function preloadTTS(text: string, langCode: "ar" | "ur" | "de" | "fr" | "
   const cacheKey = `${langCode}:${cleanText}`;
   if (ttsAudioInstanceCache.has(cacheKey)) return;
   try {
-    const origin = typeof window !== "undefined" && window.location?.origin ? window.location.origin : "http://localhost:8081";
-    const proxyUrl = `${origin}/api/tts?q=${encodeURIComponent(cleanText)}&tl=${onlineVoiceFor(cleanText, langCode)}`;
-    const audio = new Audio(proxyUrl);
+    const first = getWebTtsSources(cleanText, langCode)[0];
+    if (!first) return;
+    const audio = new Audio(first.url);
     audio.preload = "auto"; // start loading now, not on the tap
-    ttsAudioInstanceCache.set(cacheKey, audio);
+    setTtsAudioCache(cacheKey, audio);
   } catch {
     /* ignore */
   }
@@ -529,14 +723,10 @@ export function playOnlineTTS(text: string, langCode: "ar" | "ur" | "de" | "fr" 
     try {
       stopCurrentSpeech();
 
-      const origin = typeof window !== "undefined" && window.location?.origin ? window.location.origin : "http://localhost:8081";
-      const proxyUrl = `${origin}/api/tts?q=${encodeURIComponent(cleanText)}&tl=${onlineVoiceFor(cleanText, langCode)}`;
       const directUrl = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(cleanText)}&tl=${onlineVoiceFor(cleanText, langCode)}&client=gtx`;
 
       if (Platform.OS === "web") {
-        const backendUrl = process.env.EXPO_PUBLIC_BACKEND_URL || "http://localhost:4000";
-        const backendProxyUrl = `${backendUrl}/api/tts?q=${encodeURIComponent(cleanText)}&tl=${onlineVoiceFor(cleanText, langCode)}`;
-        const sources = [...new Set([proxyUrl, backendProxyUrl, directUrl])];
+        const sources = getWebTtsSources(cleanText, langCode);
         const cacheKey = `${langCode}:${cleanText}`;
         let cleanup = () => {};
         const finish = (handled: boolean) => {
@@ -547,15 +737,15 @@ export function playOnlineTTS(text: string, langCode: "ar" | "ur" | "de" | "fr" 
         cancelOnlineWebSpeech = () => finish(true);
 
         const playSource = (index: number) => {
-          const url = sources[index];
-          if (!url) {
+          const src = sources[index];
+          if (!src) {
             finish(false);
             return;
           }
           let audio: HTMLAudioElement;
           try {
-            audio = (index === 0 && ttsAudioInstanceCache.get(cacheKey)) || new Audio(url);
-            if (index === 0) ttsAudioInstanceCache.set(cacheKey, audio);
+            const cached = index === 0 ? ttsAudioInstanceCache.get(cacheKey) : undefined;
+            audio = cached || new Audio(src.url);
             audio.currentTime = 0;
             audio.playbackRate = ttsPlaybackRate;
           } catch {
@@ -576,7 +766,7 @@ export function playOnlineTTS(text: string, langCode: "ar" | "ur" | "de" | "fr" 
               playSource(index + 1);
             }
           };
-          const timer = setTimeout(fail, 4000);
+          const timer = setTimeout(fail, 1800);
           cleanup = () => {
             if (!active) return;
             active = false;
@@ -587,6 +777,8 @@ export function playOnlineTTS(text: string, langCode: "ar" | "ur" | "de" | "fr" 
           };
           audio.onplaying = () => {
             started = true;
+            preferredWebTtsKind = src.kind;
+            setTtsAudioCache(cacheKey, audio);
             clearTimeout(timer);
           };
           audio.onended = () => finish(true);
@@ -648,6 +840,12 @@ export function isPakistaniUrduVoice(locale: string): boolean {
 export function isUsEnglishVoice(locale: string): boolean {
   return locale.toLowerCase().replace("_", "-") === "en-us";
 }
+
+const ENGLISH_LETTER_SPEECH: Record<string, string> = {
+  A: "ay", B: "bee", C: "see", D: "dee", E: "ee", F: "eff", G: "jee", H: "aitch", I: "eye", J: "jay",
+  K: "kay", L: "ell", M: "em", N: "en", O: "oh", P: "pee", Q: "cue", R: "are", S: "ess", T: "tee",
+  U: "you", V: "vee", W: "double you", X: "ex", Y: "why", Z: "zee",
+};
 
 const GERMAN_LETTER_SPEECH: Record<string, string> = {
   A: "A", B: "Be", C: "Ce", D: "De", E: "E", F: "Ef", G: "Ge", H: "Ha", I: "I", J: "Jot",
@@ -782,10 +980,15 @@ export function parseAlphaNumSpeech(
   const letterMatch = s.match(/^([a-zA-Z\u00C0-\u017F])\s*\(([^)]+)\)$/);
   if (letterMatch) {
     const ch = letterMatch[1];
-    if (emojiLang === "fr-FR") return { text: ch, targetLang: "fr-FR" };
-    if (emojiLang === "de-DE") return { text: GERMAN_LETTER_SPEECH[ch] || ch, targetLang: "de-DE" };
-    if (emojiLang === "es-ES") return { text: SPANISH_LETTER_SPEECH[ch] || ch, targetLang: "es-ES" };
-    return { text: ch, targetLang: "en-US" };
+    if (emojiLang === "fr-FR") return { text: FRENCH_LETTER_SPEECH[ch.toUpperCase()] || ch, targetLang: "fr-FR" };
+    if (emojiLang === "de-DE") return { text: GERMAN_LETTER_SPEECH[ch.toUpperCase()] || ch, targetLang: "de-DE" };
+    if (emojiLang === "es-ES") return { text: SPANISH_LETTER_SPEECH[ch.toUpperCase()] || ch, targetLang: "es-ES" };
+    return { text: ENGLISH_LETTER_SPEECH[ch.toUpperCase()] || ch, targetLang: "en-US" };
+  }
+
+  // 6. Plain single English alphabet tile ("A".."Z" or "a".."z" with alphabet emoji)
+  if (/^[a-zA-Z]$/.test(s) && emojiLang === "en-US") {
+    return { text: ENGLISH_LETTER_SPEECH[s.toUpperCase()] || s, targetLang: "en-US" };
   }
 
   return { text: original, targetLang: emojiLang };
@@ -852,9 +1055,9 @@ export async function prefetchOnlineVoice(text: string, langCode: "ar" | "ur"): 
 export async function prefetchWordVoices(texts: string[], lang: LanguageCode): Promise<void> {
   if (lang !== "ar-SA" && lang !== "ur-PK") return;
   if (Platform.OS === "web") {
-    // the browser: words its own voices cannot say are loaded ahead from the online voice
+    // Cap web audio preloading to 12 visible words so browser MediaPlayer slots are never exhausted.
     const webVoices = typeof window !== "undefined" && window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
-    for (const text of texts.slice(0, 60)) {
+    for (const text of texts.slice(0, 12)) {
       const { textToSpeak, speechLang } = prepareSpeech(text, lang);
       const prefix = speechLang.split("-")[0].toLowerCase();
       if (!textToSpeak || (prefix !== "ar" && prefix !== "ur")) continue;
@@ -902,20 +1105,28 @@ async function speakWord(
   // Check if a genuine system voice for the target language is installed on this device/browser
   let nativeVoiceFound = false;
   let chosenVoice: string | undefined;
+  let chosenWebVoice: SpeechSynthesisVoice | undefined;
   const langPrefix = speechLang.split("-")[0].toLowerCase();
 
-  if (typeof window !== "undefined" && window.speechSynthesis) {
+  if (Platform.OS === "web" && typeof window !== "undefined" && window.speechSynthesis) {
     try {
-      const voices = window.speechSynthesis.getVoices();
-      if (voices && voices.length > 0) {
-        const match = voices.find((v) => preferredVoice?.(v.lang)) ?? voices.find((v) => {
+      const voices = getWebVoices();
+      if (voices.length > 0) {
+        const matchesLang = (v: SpeechSynthesisVoice) => {
           const l = (v.lang || "").toLowerCase();
           if (useUrduVoice) return l === "ur" || l.startsWith("ur-") || l.startsWith("ur_");
           if (langPrefix === "ur") return l.startsWith("ur") || l.startsWith("hi");
           return l.startsWith(langPrefix);
-        });
+        };
+        // Prefer localService === true (instant 0ms offline OS voice) over remote Google cloud voices (~1s network delay!)
+        const match =
+          voices.find((v) => v.localService && preferredVoice?.(v.lang)) ??
+          voices.find((v) => v.localService && matchesLang(v)) ??
+          voices.find((v) => preferredVoice?.(v.lang)) ??
+          voices.find(matchesLang);
         if (match) {
           nativeVoiceFound = true;
+          chosenWebVoice = match;
           chosenVoice = match.voiceURI || match.name;
         }
       }
@@ -925,16 +1136,17 @@ async function speakWord(
   }
 
   if (preferredVoice && Platform.OS !== "web") {
-    const voices = await phoneVoices();
+    const voices = cachedPhoneVoices ?? (await phoneVoices());
     if (playbackId !== sentencePlaybackId) return;
     chosenVoice = voices.find((voice) => preferredVoice(voice.language))?.identifier;
     nativeVoiceFound = Boolean(chosenVoice);
   }
 
   // For Arabic, Urdu, German, French, or Spanish:
-  // Play authentic online TTS audio stream so it always pronounces in the genuine native language!
+  // If a local instant OS voice exists on Web, use it immediately; otherwise play online TTS audio stream.
   const isNonEnglishTarget = ["ar", "ur", "de", "fr", "es"].includes(langPrefix);
-  if (isNonEnglishTarget && (!nativeVoiceFound || (parsed.targetLang && !preferredVoice))) {
+  const hasInstantLocalWebVoice = Platform.OS === "web" && Boolean(chosenWebVoice?.localService);
+  if (isNonEnglishTarget && !hasInstantLocalWebVoice && (!nativeVoiceFound || (parsed.targetLang && !preferredVoice))) {
     const ok = await playOnlineTTS(textToSpeak, langPrefix as "ar" | "ur" | "de" | "fr" | "es");
     if (ok || playbackId !== sentencePlaybackId) return;
 
@@ -948,7 +1160,7 @@ async function speakWord(
           onDone: () => resolve(),
           onError: () => resolve(),
           onStopped: () => resolve(),
-        });
+        }, chosenWebVoice);
       } catch {
         resolve();
       }
@@ -990,7 +1202,7 @@ async function speakWord(
             finish();
           }
         },
-      });
+      }, chosenWebVoice);
     } catch {
       clearTimeout(timer);
       if (isNonEnglishTarget) {

@@ -143,6 +143,7 @@ export const KNOWN_COMPOUND_PHRASES = new Set([
   "living room", "dining room", "swimming pool", "washing machine", "pencil case", "pencil sharpener",
   "body parts", "fire drill", "bulletin board", "coloured pencils", "colored pencils",
   "school store", "flash cards", "thank you", "all done", "wash hands", "watch tv", "clean up", "open door",
+  "helping verbs", "action verbs", "daily routine", "personal care", "fast foods", "junk food", "cooked food",
 ]);
 
 export const SPEECH_CORRECTIONS: Record<string, string> = {
@@ -176,6 +177,19 @@ export const SPEECH_CORRECTIONS: Record<string, string> = {
   mangoo: "mango",
   vegitables: "vegetables",
   vegitable: "vegetable",
+  hav: "have",
+  haz: "has",
+  iz: "is",
+  waz: "was",
+  dey: "they",
+  dis: "this",
+  dat: "that",
+  fud: "food",
+  watar: "water",
+  skool: "school",
+  doktar: "doctor",
+  mobail: "mobile",
+  mobil: "mobile",
 };
 
 /**
@@ -232,11 +246,15 @@ export function cleanVoiceSpeechName(raw: string): string {
   return text;
 }
 
-/** Single item cleaner */
-function cleanSingleItem(str: string): string {
+function formatSpokenItem(str: string, keepSmallWords = false): string {
   if (!str) return "";
-  let clean = cleanVoiceSpeechName(str);
-  clean = clean.replace(/[,;]/g, " ").replace(/\s+/g, " ").trim();
+  let clean = keepSmallWords
+    ? str
+        .replace(/\b([a-zA-Z]+)['’]([a-zA-Z]+)\b/g, "$1$2")
+        .replace(/["'?!.,;]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+    : cleanVoiceSpeechName(str).replace(/[,;]/g, " ").replace(/\s+/g, " ").trim();
   if (!clean) return "";
   const words = clean.split(" ").filter(Boolean);
   const corrected = words.map((w) => {
@@ -245,6 +263,11 @@ function cleanSingleItem(str: string): string {
     return fix.charAt(0).toUpperCase() + fix.slice(1).toLowerCase();
   });
   return corrected.join(" ");
+}
+
+/** Single item cleaner */
+function cleanSingleItem(str: string): string {
+  return formatSpokenItem(str, false);
 }
 
 // --- Full-tree voice plan (shelves -> sub-categories -> words in ONE utterance) ---
@@ -636,10 +659,10 @@ export function parseVoicePlan(raw: string): VoicePlan {
     if (kind !== "words") {
       items = items.filter((it) => it.length > 1 && !EDGE_FILLER_RE.test(it.toLowerCase()) && !/^(?:avoid|mmm+|mm+)$/i.test(it));
     } else {
-      // joining words and noise never become word tiles ("of", "the", "while", "is" …)
+      // Only drop true filler sounds and conjunctions; keep real AAC words ("is", "are", "was", "were", "have", "has", "to", "for", "with", "of", "the", "a", "an")
       items = items.filter(
         (it) =>
-          !/^(?:avoid|mmm+|mm+|uh+|um+|er+|ah+|hmm+|of|the|a|an|while|whilst|is|are|was|were|to|for|with|and|then|also|ka|ki|ke|aur|اور|و)$/i.test(it) &&
+          !/^(?:avoid|mmm+|mm+|uh+|um+|er+|ah+|hmm+|while|whilst|and|then|also|ka|ki|ke|aur|اور|و)$/i.test(it) &&
           !/^[b-df-hj-np-tv-zB-DF-HJ-NP-TV-Z]$/.test(it),
       );
     }
@@ -872,13 +895,19 @@ export function summarizeVoicePlan(shelves: VoicePlanShelf[]): VoicePlan {
  * - Bulk categories / subcategories / words (comma, "and", "aur", "اور", etc.)
  * - Hierarchical commands: "Category Fruits with subcategories Citrus, Berries, Tropical"
  */
-export function parseVoiceCategoryCommand(rawInput: string): ParsedVoiceResult {
-  const raw = normalizeSpokenCommand(rawInput);
+export function parseVoiceCategoryCommand(
+  rawInput: string,
+  options?: { forceIntent?: "category" | "subcategory" | "words" },
+): ParsedVoiceResult {
+  // When directly dictating into a Words box, skip command-rewriting rules that could eat short AAC words like "is", "are", "were", "wood", "world"
+  const raw = options?.forceIntent === "words" ? (rawInput || "").replace(/\s+/g, " ").trim() : normalizeSpokenCommand(rawInput);
   const lower = raw.toLowerCase();
 
   // 1. Detect Intent: defaults to words unless category/subcategory keywords are explicitly spoken
-  let intent: "category" | "subcategory" | "words" = "words";
-  if (
+  let intent: "category" | "subcategory" | "words" = options?.forceIntent ?? "words";
+  if (options?.forceIntent) {
+    intent = options.forceIntent;
+  } else if (
     lower.includes("sub category") ||
     lower.includes("sub-category") ||
     lower.includes("sub categories") ||
@@ -953,39 +982,52 @@ export function parseVoiceCategoryCommand(rawInput: string): ParsedVoiceResult {
   }
 
   // Detect destination phrasing for single commands: "add word apple in fruits" -> word: apple, parent: fruits
+  // Skip when forceIntent === "words" because the user is already inside the chosen category and "in"/"to"/"under" are real AAC words!
   let workingRaw = raw;
-  const destMatch = raw.match(/\s+(?:in|into|under|to)\s+(?:the\s+)?(?:shelf|category|sub-category|subcategory)?\s*([a-zA-Z0-9\s_-]+)$/i);
-  if (destMatch && destMatch[1] && !destMatch[1].toLowerCase().includes("category")) {
-    const candidateDest = cleanSingleItem(destMatch[1]);
-    if (candidateDest && candidateDest.length > 1) {
-      parentCategoryName = candidateDest;
-      workingRaw = raw.slice(0, destMatch.index).trim();
+  if (options?.forceIntent !== "words") {
+    const destMatch = raw.match(/\s+(?:in|into|under|to)\s+(?:the\s+)?(?:shelf|category|sub-category|subcategory)?\s*([a-zA-Z0-9\s_-]+)$/i);
+    if (destMatch && destMatch[1] && !destMatch[1].toLowerCase().includes("category")) {
+      const candidateDest = cleanSingleItem(destMatch[1]);
+      if (candidateDest && candidateDest.length > 1) {
+        parentCategoryName = candidateDest;
+        workingRaw = raw.slice(0, destMatch.index).trim();
+      }
     }
   }
 
   // 3. Normal Clean Name & Multi-item Splitting
-  const cleanedText = cleanVoiceSpeechName(workingRaw);
+  const isWordMode = intent === "words";
+  // In word mode, keep short AAC words / helping verbs ("have", "has", "are", "is", "in", "to", "a", "the") intact!
+  const cleanedText = isWordMode
+    ? workingRaw
+        .replace(/^(?:please\s+)?(?:add|create|make|put|insert)\s+(?:the\s+|bulk\s+)?(?:words?|tiles?|cards?|alfaaz|lafz)\s*(?:[:=-]\s*)?/i, "")
+        .replace(/\b(?:uh+|um+|er+|ah+|hmm+|mmm+|mm+)\b/gi, " ")
+        .replace(/["'?!.]/g, " ")
+        .replace(/[ \t]+/g, " ")
+        .trim()
+    : cleanVoiceSpeechName(workingRaw);
 
   let items: string[] = [];
   const delimiterRegex = /(?:,|\n|;|\s+and\s+|\s+aur\s+|\s+اور\s+|\s+plus\s+|\s+&\s+)+/i;
+  const formatItem = (s: string) => formatSpokenItem(s, isWordMode);
 
   if (delimiterRegex.test(cleanedText)) {
     const rawParts = cleanedText.split(delimiterRegex);
     for (const part of rawParts) {
-      const tokenized = tokenizeItemList(part);
+      const tokenized = tokenizeItemList(part, isWordMode);
       if (tokenized.length > 0) {
-        items.push(...tokenized.map(cleanSingleItem).filter(Boolean));
+        items.push(...tokenized.map(formatItem).filter(Boolean));
       } else {
-        const single = cleanSingleItem(part);
+        const single = formatItem(part);
         if (single) items.push(single);
       }
     }
   } else if (cleanedText) {
-    const tokenized = tokenizeItemList(cleanedText);
+    const tokenized = tokenizeItemList(cleanedText, isWordMode);
     if (tokenized.length > 1) {
-      items = tokenized.map(cleanSingleItem).filter(Boolean);
+      items = tokenized.map(formatItem).filter(Boolean);
     } else {
-      const single = cleanSingleItem(cleanedText);
+      const single = formatItem(cleanedText);
       if (single) items = [single];
     }
   }

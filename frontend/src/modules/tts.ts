@@ -2,7 +2,7 @@ import * as Speech from "expo-speech";
 import type { LanguageCode, VoiceType } from "../types";
 import { wordLabel, canonicalWordEn } from "./i18n";
 import { arabicPausalSpeech, isSaudiVoice } from "./saudiArabic";
-import { phoneVoices, speakAfterStop, stopPhoneSpeech } from "./audio";
+import { getWebVoices, phoneVoices, speakAfterStop, stopPhoneSpeech } from "./audio";
 
 export interface VoiceProfile {
   pitch: number;
@@ -45,7 +45,7 @@ export async function speak(
     const finalRate = Math.max(0.5, Math.min(1.5, rate * profile.rateMultiplier));
 
     const { textToSpeak, speechLang } = speechTextFor(text, lang);
-    const { nativeVoiceFound, chosenVoice } = await voiceFor(speechLang);
+    const { nativeVoiceFound, chosenVoice, chosenWebVoice } = await voiceFor(speechLang);
 
     // If speaking Arabic or Urdu and no native system voice is installed:
     // Play authentic Google TTS audio stream in Arabic/Urdu
@@ -65,7 +65,7 @@ export async function speak(
           void playOnlineTTS(textToSpeak, speechLang === "ar-SA" ? "ar" : "ur");
         }
       },
-    });
+    }, chosenWebVoice);
   } catch (err) {
     console.warn("[tts] speak error:", err);
   }
@@ -88,24 +88,32 @@ function speechTextFor(text: string, lang: LanguageCode | string): { textToSpeak
 }
 
 /** The installed voice for this language, if the phone / browser has one. */
-async function voiceFor(speechLang: "ar-SA" | "ur-PK" | "en-US"): Promise<{ nativeVoiceFound: boolean; chosenVoice?: string }> {
+async function voiceFor(speechLang: "ar-SA" | "ur-PK" | "en-US"): Promise<{ nativeVoiceFound: boolean; chosenVoice?: string; chosenWebVoice?: SpeechSynthesisVoice }> {
   const preferredVoice = speechLang === "ar-SA"
     ? isSaudiVoice
     : speechLang === "ur-PK" ? isPakistaniUrduVoice : isUsEnglishVoice;
   let nativeVoiceFound = false;
   let chosenVoice: string | undefined;
-  if (typeof window !== "undefined" && window.speechSynthesis) {
+  let chosenWebVoice: SpeechSynthesisVoice | undefined;
+  if (Platform.OS === "web" && typeof window !== "undefined" && window.speechSynthesis) {
     try {
-      const voices = window.speechSynthesis.getVoices();
-      if (voices && voices.length > 0) {
-        const match = voices.find((v) => preferredVoice?.(v.lang)) ?? voices.find((v) => {
+      const voices = getWebVoices();
+      if (voices.length > 0) {
+        const matchesLang = (v: SpeechSynthesisVoice) => {
           const l = (v.lang || "").toLowerCase();
           if (speechLang === "ar-SA") return l.startsWith("ar");
           if (speechLang === "ur-PK") return l === "ur" || l.startsWith("ur-") || l.startsWith("ur_");
           return l.startsWith("en");
-        });
+        };
+        // Prefer localService === true (0ms instant offline OS voice) over remote Google Cloud voices (~1-2s delay!)
+        const match =
+          voices.find((v) => v.localService && preferredVoice?.(v.lang)) ??
+          voices.find((v) => v.localService && matchesLang(v)) ??
+          voices.find((v) => preferredVoice?.(v.lang)) ??
+          voices.find(matchesLang);
         if (match) {
           nativeVoiceFound = true;
+          chosenWebVoice = match;
           chosenVoice = match.voiceURI || match.name;
         }
       }
@@ -118,7 +126,7 @@ async function voiceFor(speechLang: "ar-SA" | "ur-PK" | "en-US"): Promise<{ nati
     chosenVoice = voices.find((voice) => preferredVoice(voice.language))?.identifier;
     nativeVoiceFound = Boolean(chosenVoice);
   }
-  return { nativeVoiceFound, chosenVoice };
+  return { nativeVoiceFound, chosenVoice, chosenWebVoice };
 }
 
 /**

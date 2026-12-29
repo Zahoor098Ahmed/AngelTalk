@@ -1,12 +1,13 @@
 import { boardPictureOptions, resolveBoardWordPictureUri, warmBoardCategory } from "../modules/boardPictureLoading";
-import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from "react";
-import { View, Pressable, StyleSheet, ScrollView, Image, I18nManager, Alert, Modal, useWindowDimensions, Platform } from "react-native";
+import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from "react";
+import { View, Pressable, StyleSheet, ScrollView, FlatList, Image, I18nManager, Alert, Modal, useWindowDimensions, Platform } from "react-native";
 import Text from "../components/AppText";
 import TextInput from "../components/AppTextInput";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { ALL_VERB_FORMS, ALL_NOUN_FORMS, type NounFormKey, type ChildProfile, type CustomCategory, type CustomWord, type TabScreen } from "../types";
-import { nounFormsOf } from "../modules/nounForms";
+import { nounFormsOf, chipImageRepeatCount, singularBaseOf } from "../modules/nounForms";
+import MultiCountView from "../components/MultiCountView";
 import { useSettings } from "../context/SettingsContext";
 import {
   ensureCategoriesLoaded,
@@ -22,6 +23,7 @@ import {
   categoryPictureFor,
   ensureBoardLanguage,
   recordWordUseByWordId,
+  sortCategoryWords,
   subscribeCategories,
 } from "../modules/customCategories";
 import { playWord, playSentence, stopSentence, preloadTTS, prefetchWordVoices, warmUpSpeech, whenSpeechSent, type SpokenWord } from "../modules/audio";
@@ -62,6 +64,59 @@ interface Chip extends SpokenWord {
   imageUri?: string;
   isCustom?: boolean;
 }
+
+const SentenceChipItem = memo(function SentenceChipItem({
+  chip,
+  idx,
+  repeatCount,
+  chipPicSize,
+  compactPhone,
+  tabletBoard,
+  shortTablet,
+  labelText,
+  onRemove,
+}: {
+  chip: Chip;
+  idx: number;
+  repeatCount: number;
+  chipPicSize: number;
+  compactPhone: boolean;
+  tabletBoard: boolean;
+  shortTablet: boolean;
+  labelText: string;
+  onRemove: (idx: number) => void;
+}) {
+  return (
+    <View
+      style={[
+        styles.miniCard,
+        compactPhone && { width: 78, height: 90 },
+        tabletBoard && (shortTablet ? { width: 60, height: 62, marginRight: 6 } : { width: 72, height: 78, marginRight: 8 }),
+      ]}
+    >
+      <View style={styles.miniCardMedia}>
+        <MultiCountView
+          count={repeatCount}
+          size={chipPicSize}
+          renderItem={(itemSize) => (
+            <CardPic label={chip.label} imageUri={chip.imageUri} exact={Boolean(chip.isCustom && chip.imageUri)} emoji={chip.emoji} size={itemSize} />
+          )}
+        />
+      </View>
+      <Text style={[styles.miniCardText, (compactPhone || tabletBoard) && { fontSize: 11.5 }]} numberOfLines={1}>
+        {labelText}
+      </Text>
+      <Pressable
+        onPress={() => onRemove(idx)}
+        style={styles.miniCardClose}
+        hitSlop={{ top: 8, left: 8, right: 8, bottom: 8 }}
+        accessibilityLabel={`Remove ${labelText}`}
+      >
+        <Ionicons name="close" size={12} color="#ffffff" />
+      </Pressable>
+    </View>
+  );
+});
 
 /** Formats a sequence of AAC words from multiple categories into a natural English daily routine sentence */
 export function formatNaturalEnglishSentence(rawWords: string[]): string {
@@ -339,15 +394,17 @@ function CardPic({
     // a picture made for the word in its folder beats the word's plain picture
     if (imageUri && (exact || FOLDER_WORD_PICTURES.has(imageUri))) return imageUri;
     const lowerEn = enLabel.trim().toLowerCase();
-    const up = (UNIQUE_PICTURES as Record<string, string>)[lowerEn];
+    const singEn = singularBaseOf(lowerEn).trim().toLowerCase();
+    const up = (UNIQUE_PICTURES as Record<string, string>)[lowerEn] || (singEn && singEn !== lowerEn ? (UNIQUE_PICTURES as Record<string, string>)[singEn] : undefined);
     if (up) return up;
     // a word whose usual picture is wrong ("sink") never falls back to it
     if (pictureFixFor(enLabel) === null && !imageUri) return getPictogramUrl(enLabel);
     return (
       imageUri ||
       getPictogramUrl(enLabel) ||
+      (singEn && singEn !== lowerEn ? getPictogramUrl(singEn) : null) ||
       getPictogramUrl(label) ||
-      (!imgError ? dictUrl(enLabel) || dictUrl(label) : null)
+      (!imgError ? dictUrl(enLabel) || (singEn && singEn !== lowerEn ? dictUrl(singEn) : null) || dictUrl(label) : null)
     );
   }, [imageUri, scopedPicture, exact, label, enLabel, imgError, isLetterOrNumTile]);
 
@@ -744,8 +801,8 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
     [currentId, ready, tick],
   );
   const rawWords: CustomWord[] = useMemo(() => {
-    return current ? [...current.words].filter((w) => !w.hidden).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)) : [];
-  }, [current, currentId, ready, tick]);
+    return current ? sortCategoryWords(current.words.filter((w) => !w.hidden), current.wordSortOrder, lang) : [];
+  }, [current, currentId, lang, ready, tick]);
 
   // the phone's voice is ready before the first tap
   useEffect(() => {
@@ -986,10 +1043,33 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
   const phraseRows: CustomWord[][] = useMemo(
     () =>
       ready && laterSentence.length > 0 && !typed.trim()
-        ? predictPhrases(laterSentence.map((c) => c.label)).map((ph) => suggestionTiles(ph, lang))
+        ? predictPhrases(laterSentence.slice(-6).map((c) => c.label)).map((ph) => suggestionTiles(ph, lang))
         : [],
     [ready, laterSentence, typed, lang, tick],
   );
+
+  const sentenceListRef = useRef<FlatList<Chip>>(null);
+  const prevSentenceLenRef = useRef(sentence.length);
+  useEffect(() => {
+    if (sentence.length > prevSentenceLenRef.current) {
+      sentenceListRef.current?.scrollToEnd({ animated: false });
+    }
+    prevSentenceLenRef.current = sentence.length;
+  }, [sentence.length]);
+
+  const handleRemoveChip = useCallback((index: number) => {
+    tapFeedback();
+    setSentence((prev) => prev.filter((_, i) => i !== index));
+  }, []);
+
+  const sentencePreviewText = useMemo(() => {
+    if (sentence.length === 0) return "";
+    const recent = sentence.length > 20 ? sentence.slice(-20) : sentence;
+    const prefix = sentence.length > 20 ? "… " : "";
+    return prefix + (lang === "en-US"
+      ? formatNaturalEnglishSentence(recent.map((c) => wordLabel(c.label, "en-US")))
+      : recent.map((c) => wordLabel(c.label, lang)).join(" "));
+  }, [sentence, lang]);
 
   const bottomTabs = useMemo(() => (ready ? bottomTabCategories(lang) : []), [ready, tick, lang]);
 
@@ -1073,6 +1153,23 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
   function addWords(ws: CustomWord[]) {
     if (ws.length === 0) return;
     setSentence((prev) => [...prev, ...ws.map((w, i) => toChip(w, prev.length + i))]);
+    if (ws.length === 1) {
+      const w = ws[0];
+      void playWord(
+        { label: w.label, phrase: w.phrase, emoji: w.emoji, audioUri: w.audioUri, useTextToSpeech: w.useTextToSpeech },
+        lang,
+        settings.speechRate,
+        voiceType,
+        boardMode === "phrase",
+      );
+    } else {
+      void playSentence(
+        ws.map((w) => ({ label: w.label, phrase: w.phrase, audioUri: w.audioUri, useTextToSpeech: w.useTextToSpeech })),
+        lang,
+        settings.speechRate,
+        voiceType,
+      );
+    }
   }
 
   /** Typing: every finished word (followed by a space) becomes a picture box. */
@@ -1463,6 +1560,19 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
         {/* Top Header */}
         <View style={[styles.header, width < 375 && styles.headerCompact]}>
           <Pressable
+            onPress={() => {
+              selectFeedback();
+              setPath([]);
+              onTabChange("home");
+            }}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            style={styles.navBtn}
+            accessibilityLabel="Home"
+          >
+            <Ionicons name="home-outline" size={20} color={colors.forest} />
+          </Pressable>
+
+          <Pressable
             onPress={handleBack}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             style={styles.navBtn}
@@ -1496,43 +1606,54 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
               <View style={styles.liveSentenceTextWrap}>
                 <Ionicons name="chatbubble-ellipses" size={13} color={colors.forest} />
                 <Text style={styles.liveSentenceText} numberOfLines={1}>
-                  "{lang === "en-US" ? formatNaturalEnglishSentence(sentence.map((c) => wordLabel(c.label, "en-US"))) : sentence.map((c) => wordLabel(c.label, lang)).join(" ")}"
+                  "{sentencePreviewText}"
                 </Text>
               </View>
             )}
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={tabletBoard ? { flex: 1.5 } : undefined}
-              contentContainerStyle={styles.msgScroll}
-              keyboardShouldPersistTaps="handled"
-            >
-              {sentence.length === 0 ? (
+            {sentence.length === 0 ? (
+              <View style={[styles.msgScroll, tabletBoard && { flex: 1.5 }]}>
                 <View style={[styles.placeholderWrap, tabletBoard && { paddingVertical: 8 }]}>
                   <Ionicons name="chatbubbles-outline" size={20} color={colors.textLight} />
                   <Text style={styles.msgPlaceholder}>{t("buildSentence", lang)}</Text>
                 </View>
-              ) : (
-                sentence.map((c, idx) => (
-                  <View key={c.id} style={[styles.miniCard, width < 560 && { width: 78, height: 90 }, tabletBoard && (shortTablet ? { width: 60, height: 62, marginRight: 6 } : { width: 72, height: 78, marginRight: 8 })]}>
-                    <View style={styles.miniCardMedia}>
-                      <CardPic label={c.label} imageUri={c.imageUri} exact={Boolean(c.isCustom && c.imageUri)} emoji={c.emoji} size={width < 560 ? 54 : shortTablet ? 36 : tabletBoard ? 48 : 76} />
-                    </View>
-                    <Text style={[styles.miniCardText, (width < 560 || tabletBoard) && { fontSize: 11.5 }]} numberOfLines={1}>
-                      {formatSentenceChipLabel(wordLabel(c.label, lang), idx)}
-                    </Text>
-                    <Pressable
-                      onPress={() => removeChipAt(idx)}
-                      style={styles.miniCardClose}
-                      hitSlop={{ top: 8, left: 8, right: 8, bottom: 8 }}
-                      accessibilityLabel={`Remove ${wordLabel(c.label, lang)}`}
-                    >
-                      <Ionicons name="close" size={12} color="#ffffff" />
-                    </Pressable>
-                  </View>
-                ))
-              )}
-            </ScrollView>
+              </View>
+            ) : (
+              <FlatList
+                ref={sentenceListRef}
+                data={sentence}
+                horizontal
+                keyExtractor={(item) => item.id}
+                showsHorizontalScrollIndicator={false}
+                style={tabletBoard ? { flex: 1.5 } : undefined}
+                contentContainerStyle={styles.msgScroll}
+                keyboardShouldPersistTaps="handled"
+                initialNumToRender={10}
+                maxToRenderPerBatch={8}
+                windowSize={5}
+                removeClippedSubviews
+                getItemLayout={(_data, index) => {
+                  const slotW = width < 560 ? 88 : tabletBoard ? (shortTablet ? 66 : 80) : 114;
+                  return { length: slotW, offset: slotW * index, index };
+                }}
+                renderItem={({ item: c, index: idx }) => {
+                  const chipPicSize = width < 560 ? 54 : shortTablet ? 36 : tabletBoard ? 48 : 76;
+                  const repeatCount = chipImageRepeatCount(sentence, idx);
+                  return (
+                    <SentenceChipItem
+                      chip={c}
+                      idx={idx}
+                      repeatCount={repeatCount}
+                      chipPicSize={chipPicSize}
+                      compactPhone={width < 560}
+                      tabletBoard={tabletBoard}
+                      shortTablet={shortTablet}
+                      labelText={formatSentenceChipLabel(wordLabel(c.label, lang), idx)}
+                      onRemove={handleRemoveChip}
+                    />
+                  );
+                }}
+              />
+            )}
             {/* Type or search a word */}
             <View style={[styles.typeRow, width < 560 && { paddingVertical: 4, minHeight: 40 }, tabletBoard && styles.typeRowTablet]}>
               <Ionicons name="search" size={20} color={colors.textLight} />
@@ -1548,11 +1669,14 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
                 returnKeyType="done"
                 blurOnSubmit={false}
               />
-              {typed.trim() ? (
-                <Pressable onPress={submitTyped} style={styles.typeAddBtn} accessibilityLabel="Add typed word">
-                  <Ionicons name="add" size={18} color="#ffffff" />
-                </Pressable>
-              ) : null}
+              <Pressable
+                onPress={submitTyped}
+                disabled={!typed.trim()}
+                style={[styles.typeAddBtn, !typed.trim() && { opacity: 0.4 }]}
+                accessibilityLabel="Add typed word"
+              >
+                <Ionicons name="add" size={18} color="#ffffff" />
+              </Pressable>
             </View>
           </View>
 
@@ -1627,9 +1751,15 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
           </View>
         )}
 
-        {/* Live search results: pinned right below the search bar (always visible & clickable, even when scrolled inside a sub-category) */}
+        {/* Live search results: pinned right below the search bar (always visible, scrollable & clickable) */}
         {(mainCategorySearchHits.length > 0 || subCategorySearchHits.length > 0 || searchHits.length > 0) && (
-          <View style={styles.searchResultsBox}>
+          <ScrollView
+            style={[styles.searchResultsBox, { maxHeight: Math.max(240, winH - (width < 560 ? 255 : 200)) }]}
+            contentContainerStyle={{ paddingBottom: 14 }}
+            showsVerticalScrollIndicator
+            keyboardShouldPersistTaps="handled"
+            nestedScrollEnabled
+          >
             {mainCategorySearchHits.length > 0 && (
               <View style={[styles.suggestWrap, { marginHorizontal: 0 }]}>
                 <View style={styles.suggestHeader}>
@@ -1723,7 +1853,7 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
                 </View>
               </View>
             )}
-          </View>
+          </ScrollView>
         )}
 
         {/* Main Grid: Responsive AAC cards */}
@@ -1953,15 +2083,21 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
                       </Text>
                     </View>
                     <View style={styles.verbModalTilePicWrap}>
-                      <CardPic
-                        {...pictureOptions}
-                        label={nounOpen.label}
-                        imageUri={nounOpen.imageUri}
-                        exact={Boolean(nounOpen.isCustom && nounOpen.imageUri)}
-                        pictureFolder={nounOpen.isCustom ? undefined : pictureOptions.pictureFolder}
-                        pictureWord={nounOpen.verbForms?.base || nounOpen.seedLabel || nounOpen.label}
-                        emoji={nounOpen.emoji}
+                      <MultiCountView
+                        count={r.key === "many" || r.key === "manys" ? 2 : 1}
                         size={Math.round(Math.min(verbTileW * 0.86, 190))}
+                        renderItem={(itemSize) => (
+                          <CardPic
+                            {...pictureOptions}
+                            label={nounOpen.label}
+                            imageUri={nounOpen.imageUri}
+                            exact={Boolean(nounOpen.isCustom && nounOpen.imageUri)}
+                            pictureFolder={nounOpen.isCustom ? undefined : pictureOptions.pictureFolder}
+                            pictureWord={nounOpen.verbForms?.base || nounOpen.seedLabel || nounOpen.label}
+                            emoji={nounOpen.emoji}
+                            size={itemSize}
+                          />
+                        )}
                       />
                     </View>
                     <View style={styles.verbModalTileLabelBar}>
@@ -2336,7 +2472,6 @@ const styles = StyleSheet.create({
     paddingBottom: 20,
   },
   rightToLeftAlphabetGrid: {
-    direction: "ltr",
     flexDirection: "row-reverse",
   },
   cell: {

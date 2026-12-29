@@ -47,6 +47,7 @@ function getSkia() {
   return skiaMod;
 }
 
+const MEMORY_LIMIT = 200;
 const memory = new Map<string, string>();
 const pending = new Map<string, Promise<string | null>>();
 // several pictures at once (downloads overlap), but not so many that scrolling stutters
@@ -111,24 +112,38 @@ async function soften(uri: string, mode: Mode): Promise<string | null> {
   const raw = await loadBytes(uri);
   if (!raw) return null;
   const { Skia, TileMode, FilterMode, MipmapMode } = S;
-  const image = Skia.Image.MakeImageFromEncoded(raw);
-  if (!image) return null;
-  const w = image.width();
-  const h = image.height();
-  if (!w || !h || w > 2048 || h > 2048) return null;
-  const surface = Skia.Surface.Make(w, h);
-  if (!surface) return null;
-  const canvas = surface.getCanvas();
-  const child = image.makeShaderOptions(TileMode.Clamp, TileMode.Clamp, FilterMode.Linear, MipmapMode.None);
-  const shader = effect.makeShaderWithChildren([mode === "health" ? 2 : 1], [child]);
-  const paint = Skia.Paint();
-  paint.setShader(shader);
-  canvas.drawRect(Skia.XYWHRect(0, 0, w, h), paint);
-  surface.flush();
-  const b64 = surface.makeImageSnapshot().encodeToBase64();
-  if (!b64) return null;
-  await FileSystem.writeAsStringAsync(file, b64, { encoding: FileSystem.EncodingType.Base64 });
-  return file;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let image: any = null, surface: any = null, child: any = null, shader: any = null, paint: any = null, snapshot: any = null;
+  try {
+    image = Skia.Image.MakeImageFromEncoded(raw);
+    if (!image) return null;
+    const w = image.width();
+    const h = image.height();
+    if (!w || !h || w > 2048 || h > 2048) return null;
+    surface = Skia.Surface.Make(w, h);
+    if (!surface) return null;
+    const canvas = surface.getCanvas();
+    child = image.makeShaderOptions(TileMode.Clamp, TileMode.Clamp, FilterMode.Linear, MipmapMode.None);
+    shader = effect.makeShaderWithChildren([mode === "health" ? 2 : 1], [child]);
+    paint = Skia.Paint();
+    paint.setShader(shader);
+    canvas.drawRect(Skia.XYWHRect(0, 0, w, h), paint);
+    surface.flush();
+    snapshot = surface.makeImageSnapshot();
+    const b64 = snapshot?.encodeToBase64();
+    if (!b64) return null;
+    await FileSystem.writeAsStringAsync(file, b64, { encoding: FileSystem.EncodingType.Base64 });
+    return file;
+  } finally {
+    // Always free native Skia C++ allocations so long 24/7 sessions never OOM on Android/iOS.
+    try { snapshot?.dispose?.(); } catch {}
+    try { paint?.dispose?.(); } catch {}
+    try { shader?.dispose?.(); } catch {}
+    try { child?.dispose?.(); } catch {}
+    try { surface?.dispose?.(); } catch {}
+    try { image?.dispose?.(); } catch {}
+    try { (raw as { dispose?: () => void })?.dispose?.(); } catch {}
+  }
 }
 
 /** The softened picture as a local file, or null to keep the original. Phones only. */
@@ -148,7 +163,13 @@ export function softenRedNative(uri: string, mode: Mode): Promise<string | null>
     .then((out) => {
       release();
       pending.delete(key);
-      if (out) memory.set(key, out);
+      if (out) {
+        memory.set(key, out);
+        if (memory.size > MEMORY_LIMIT) {
+          const oldest = memory.keys().next().value;
+          if (oldest) memory.delete(oldest);
+        }
+      }
       return out;
     });
   pending.set(key, job);

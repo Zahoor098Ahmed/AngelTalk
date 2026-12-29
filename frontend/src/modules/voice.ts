@@ -1,6 +1,6 @@
 import { requireOptionalNativeModule } from "expo";
 import { Platform } from "react-native";
-import { startRecording, stopRecordingTemp } from "./audio";
+import { startRecording, stopRecordingTemp, stopSentence } from "./audio";
 import { isAiConfigured, transcribeAudio } from "./aiImage";
 
 /**
@@ -179,12 +179,33 @@ function releaseWebInstance(): Promise<void> {
   });
 }
 
+function appendWithoutOverlap(base: string, extra: string): string {
+  const b = (base || "").trim();
+  const e = (extra || "").trim();
+  if (!b) return e;
+  if (!e) return b;
+  const bWords = b.split(/\s+/);
+  const eWords = e.split(/\s+/);
+  const maxOverlap = Math.min(4, bWords.length, eWords.length);
+  for (let k = maxOverlap; k >= 1; k--) {
+    const tail = bWords.slice(-k).join(" ").toLowerCase();
+    const head = eWords.slice(0, k).join(" ").toLowerCase();
+    if (tail === head) {
+      return [...bWords, ...eWords.slice(k)].join(" ");
+    }
+  }
+  return `${b} ${e}`;
+}
+
 export async function startListening(h: VoiceHandlers): Promise<boolean> {
+  // Silence any playing TTS/audio clip before opening the mic so speaker echo never gets misheard as words.
+  stopSentence();
   const lang = h.lang || "en-US";
   activeHandlers = h;
   isExplicitlyStopped = false;
   sessionAccumulatedText = (h.initialText || "").trim();
   lastFinalSessionText = "";
+  lastInterimSessionText = "";
   quickEnds = 0;
   networkRetries = 0;
   lastErrorWasNetwork = false;
@@ -204,6 +225,7 @@ export async function startListening(h: VoiceHandlers): Promise<boolean> {
       function spawnWebRecognition() {
         if (isExplicitlyStopped || !activeHandlers) return;
         const rec = new (Rec as NonNullable<typeof Rec>)();
+        // en-IN recognizes South Asian English accents much more accurately than en-US in Chrome Web Speech
         rec.lang = lang === "en-US" ? "en-IN" : lang;
         rec.continuous = true;
         rec.interimResults = true;
@@ -223,10 +245,12 @@ export async function startListening(h: VoiceHandlers): Promise<boolean> {
             let lastIsFinal = true;
             for (let i = 0; i < e.results.length; i++) {
               const r = e.results[i];
+              const txt = (r[0]?.transcript || "").trim();
+              if (!txt) continue;
               if (r.isFinal) {
-                sessionFinal += " " + r[0].transcript;
+                sessionFinal += " " + txt;
               } else {
-                sessionInterim += " " + r[0].transcript;
+                sessionInterim += " " + txt;
               }
               lastIsFinal = r.isFinal;
             }
@@ -250,11 +274,13 @@ export async function startListening(h: VoiceHandlers): Promise<boolean> {
           let final = "";
           for (let i = e.resultIndex; i < e.results.length; i++) {
             const r = e.results[i];
-            if (r.isFinal) final += r[0].transcript;
-            else interim += r[0].transcript;
+            const txt = (r[0]?.transcript || "").trim();
+            if (!txt) continue;
+            if (r.isFinal) final += " " + txt;
+            else interim += " " + txt;
           }
-          if (interim) activeHandlers?.onPartial?.(interim.trim());
-          if (final) activeHandlers?.onFinal?.(final.trim());
+          if (interim.trim()) activeHandlers?.onPartial?.(interim.trim());
+          if (final.trim()) activeHandlers?.onFinal?.(final.trim());
         };
 
         rec.onerror = (e: unknown) => {
@@ -305,7 +331,10 @@ export async function startListening(h: VoiceHandlers): Promise<boolean> {
           // bridge Chrome's silence auto-cutoff by rolling this session's finals into base and restarting after 150ms
           if (activeHandlers.accumulate) {
             if (lastFinalSessionText || lastInterimSessionText) {
-              sessionAccumulatedText = [sessionAccumulatedText, lastFinalSessionText, lastInterimSessionText].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+              let next = sessionAccumulatedText;
+              if (lastFinalSessionText) next = appendWithoutOverlap(next, lastFinalSessionText);
+              if (lastInterimSessionText) next = appendWithoutOverlap(next, lastInterimSessionText);
+              sessionAccumulatedText = next;
               lastFinalSessionText = "";
               lastInterimSessionText = "";
             }
@@ -319,7 +348,7 @@ export async function startListening(h: VoiceHandlers): Promise<boolean> {
                   activeHandlers?.onEnd?.();
                 }
               }
-            }, reconnecting ? 1000 : 150);
+            }, reconnecting ? 700 : 80);
             return;
           }
           listening = false;
@@ -472,6 +501,7 @@ async function startNativeSpeech(sr: NativeSR, h: VoiceHandlers, lang: string): 
 
   clearNativeSubs();
   let accumulated = (h.initialText || "").trim();
+  let lastNativeInterim = "";
   const join = (...parts: string[]) => parts.filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
 
   nativeSubs.push(
@@ -487,14 +517,21 @@ async function startNativeSpeech(sr: NativeSR, h: VoiceHandlers, lang: string): 
       if (micState.status !== "hearing") setMic({ status: "hearing" });
       resetSilenceTimeout();
       if (!activeHandlers.accumulate) {
-        if (e.isFinal) activeHandlers.onFinal?.(text);
-        else activeHandlers.onPartial?.(text);
+        if (e.isFinal) {
+          lastNativeInterim = "";
+          activeHandlers.onFinal?.(text);
+        } else {
+          lastNativeInterim = text;
+          activeHandlers.onPartial?.(text);
+        }
         return;
       }
       if (e.isFinal) {
+        lastNativeInterim = "";
         accumulated = join(accumulated, text);
         activeHandlers.onFinal?.(accumulated);
       } else {
+        lastNativeInterim = text;
         activeHandlers.onPartial?.(join(accumulated, text));
       }
     }),
@@ -523,6 +560,16 @@ async function startNativeSpeech(sr: NativeSR, h: VoiceHandlers, lang: string): 
       handlers?.onEnd?.();
     }),
     sr.addListener("end", () => {
+      // Flush any last spoken word that hadn't been marked final before pause/stop
+      if (lastNativeInterim && activeHandlers === h) {
+        if (h.accumulate) {
+          accumulated = join(accumulated, lastNativeInterim);
+          activeHandlers.onFinal?.(accumulated);
+        } else {
+          activeHandlers.onFinal?.(lastNativeInterim);
+        }
+        lastNativeInterim = "";
+      }
       // Older Android ends after a pause even in continuous mode: keep listening until the user taps
       if (!isExplicitlyStopped && activeHandlers === h && h.accumulate) {
         nativeSRActive = false;
@@ -548,9 +595,14 @@ async function startNativeSpeech(sr: NativeSR, h: VoiceHandlers, lang: string): 
     // Android recognition services vary in their support for segmented audio.
     // Use standard utterances there and restart to collect the next phrase.
     continuous: Platform.OS !== "android",
-    maxAlternatives: 1,
+    maxAlternatives: 3,
     requiresOnDeviceRecognition: onDevice,
     addsPunctuation: false,
+    contextualStrings: [
+      "have", "has", "had", "are", "is", "am", "was", "were",
+      "can", "could", "will", "would", "do", "does", "did",
+      "want", "eat", "drink", "go", "play", "category", "subcategory", "words",
+    ],
     volumeChangeEventOptions: { enabled: true, intervalMillis: 150 },
   };
   try {
@@ -592,10 +644,20 @@ function finishWebSession() {
     clearTimeout(finishTimer);
     finishTimer = null;
   }
+  const h = activeHandlers;
+  // Flush any last in-progress spoken word right before closing so tapping Stop never drops the last word.
+  if (h?.accumulate && (lastFinalSessionText || lastInterimSessionText)) {
+    let next = sessionAccumulatedText;
+    if (lastFinalSessionText) next = appendWithoutOverlap(next, lastFinalSessionText);
+    if (lastInterimSessionText) next = appendWithoutOverlap(next, lastInterimSessionText);
+    sessionAccumulatedText = next;
+    lastFinalSessionText = "";
+    lastInterimSessionText = "";
+    if (next) h.onFinal?.(next);
+  }
   listening = false;
   clearSilenceTimeout();
   if (micState.status !== "error") setMic({ status: "idle", level: 0 });
-  const h = activeHandlers;
   activeHandlers = null;
   h?.onEnd?.();
 }

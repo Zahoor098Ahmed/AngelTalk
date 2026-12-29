@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { CustomCategory, CustomWord, LanguageCode } from "../types";
 import { canonicalWordEn, wordLabel } from "./i18n";
 import { getPictogramUrl } from "./aacPictograms";
+import { singularBaseOf } from "./nounForms";
 import { categoryPictureFor, listCategories, subscribeCategories } from "./customCategories";
 
 /**
@@ -202,8 +203,23 @@ export function tileForText(text: string, lang: LanguageCode): CustomWord {
   const key = en(typed);
   const own = boardIndex().get(key);
   if (own) return own;
+  // If user typed a plural noun like "burgers", reuse the board's singular "burger" picture while keeping "burgers" as label
+  const singKey = en(singularBaseOf(key));
+  if (singKey && singKey !== key) {
+    const singularOwn = boardIndex().get(singKey);
+    if (singularOwn) {
+      return {
+        ...singularOwn,
+        id: `plural-${singularOwn.id}-${key}`,
+        label: typed,
+        phrase: typed,
+        audioUri: undefined,
+        useTextToSpeech: true,
+      };
+    }
+  }
   const label = /[؀-ۿ]/.test(typed) ? typed : wordLabel(key, lang) || typed;
-  return pictogramTile(key, label);
+  return pictogramTile(singKey || key, label);
 }
 
 /** Words starting with what the child is typing, board words first ("co" -> come, cookie, cold…). */
