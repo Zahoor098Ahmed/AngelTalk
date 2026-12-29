@@ -84,7 +84,7 @@ export function stopPhoneSpeech(): Promise<unknown> {
   stopInFlight = true;
   try {
     const stopP = Promise.resolve(Speech.stop()).catch(() => undefined);
-    pendingStop = Promise.race([stopP, new Promise((r) => setTimeout(r, 150))]).finally(() => {
+    pendingStop = Promise.race([stopP, new Promise((r) => setTimeout(r, 60))]).finally(() => {
       stopInFlight = false;
     });
   } catch {
@@ -205,6 +205,20 @@ let stopOnlineClip: (() => void) | null = null;
  */
 let voicesPromise: Promise<Speech.Voice[]> | null = null;
 let cachedPhoneVoices: Speech.Voice[] | null = null;
+
+/** On Android, Google TTS lists "-network" cloud voices ahead of "-local" offline voices (~1-3s lag). Always prefer offline local voices. */
+export function pickLocalPhoneVoice(
+  voices: Speech.Voice[],
+  matcher: (locale: string) => boolean,
+): Speech.Voice | undefined {
+  const isLocal = (v: Speech.Voice) => !/network/i.test(v.identifier || "") && !/network/i.test(v.name || "");
+  return (
+    voices.find((v) => matcher(v.language) && isLocal(v) && /local/i.test(v.identifier || "")) ??
+    voices.find((v) => matcher(v.language) && isLocal(v)) ??
+    voices.find((v) => matcher(v.language))
+  );
+}
+
 export function phoneVoices(): Promise<Speech.Voice[]> {
   if (!voicesPromise) {
     voicesPromise = Speech.getAvailableVoicesAsync()
@@ -1118,16 +1132,16 @@ async function speakWord(
           if (langPrefix === "ur") return l.startsWith("ur") || l.startsWith("hi");
           return l.startsWith(langPrefix);
         };
-        // Prefer localService === true (instant 0ms offline OS voice) over remote Google cloud voices (~1s network delay!)
+        // Prefer localService === true (instant 0ms offline OS voice); never force a slow remote cloud voice.
         const match =
           voices.find((v) => v.localService && preferredVoice?.(v.lang)) ??
-          voices.find((v) => v.localService && matchesLang(v)) ??
-          voices.find((v) => preferredVoice?.(v.lang)) ??
-          voices.find(matchesLang);
+          voices.find((v) => v.localService && matchesLang(v));
         if (match) {
           nativeVoiceFound = true;
           chosenWebVoice = match;
           chosenVoice = match.voiceURI || match.name;
+        } else if (voices.some((v) => preferredVoice?.(v.lang) || matchesLang(v))) {
+          nativeVoiceFound = true;
         }
       }
     } catch {
@@ -1136,10 +1150,17 @@ async function speakWord(
   }
 
   if (preferredVoice && Platform.OS !== "web") {
-    const voices = cachedPhoneVoices ?? (await phoneVoices());
-    if (playbackId !== sentencePlaybackId) return;
-    chosenVoice = voices.find((voice) => preferredVoice(voice.language))?.identifier;
-    nativeVoiceFound = Boolean(chosenVoice);
+    // On Android, passing an explicit `voice` identifier for en-US triggers `tts.setVoice()` on every tap,
+    // which reloads Google TTS (~2-3s delay on Xiaomi/Samsung/Android). Using the default warm en-US voice is instant (<20ms)!
+    if (Platform.OS === "android" && speechLang === "en-US") {
+      chosenVoice = undefined;
+      nativeVoiceFound = true;
+    } else {
+      const voices = cachedPhoneVoices ?? (await phoneVoices());
+      if (playbackId !== sentencePlaybackId) return;
+      chosenVoice = pickLocalPhoneVoice(voices, preferredVoice)?.identifier;
+      nativeVoiceFound = Boolean(chosenVoice);
+    }
   }
 
   // For Arabic, Urdu, German, French, or Spanish:

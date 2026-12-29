@@ -2,7 +2,7 @@ import * as Speech from "expo-speech";
 import type { LanguageCode, VoiceType } from "../types";
 import { wordLabel, canonicalWordEn } from "./i18n";
 import { arabicPausalSpeech, isSaudiVoice } from "./saudiArabic";
-import { getWebVoices, phoneVoices, speakAfterStop, stopPhoneSpeech } from "./audio";
+import { getWebVoices, phoneVoices, pickLocalPhoneVoice, speakAfterStop, stopPhoneSpeech } from "./audio";
 
 export interface VoiceProfile {
   pitch: number;
@@ -105,16 +105,16 @@ async function voiceFor(speechLang: "ar-SA" | "ur-PK" | "en-US"): Promise<{ nati
           if (speechLang === "ur-PK") return l === "ur" || l.startsWith("ur-") || l.startsWith("ur_");
           return l.startsWith("en");
         };
-        // Prefer localService === true (0ms instant offline OS voice) over remote Google Cloud voices (~1-2s delay!)
+        // Prefer localService === true (0ms instant offline OS voice); never force a slow remote cloud voice.
         const match =
           voices.find((v) => v.localService && preferredVoice?.(v.lang)) ??
-          voices.find((v) => v.localService && matchesLang(v)) ??
-          voices.find((v) => preferredVoice?.(v.lang)) ??
-          voices.find(matchesLang);
+          voices.find((v) => v.localService && matchesLang(v));
         if (match) {
           nativeVoiceFound = true;
           chosenWebVoice = match;
           chosenVoice = match.voiceURI || match.name;
+        } else if (voices.some((v) => preferredVoice?.(v.lang) || matchesLang(v))) {
+          nativeVoiceFound = true;
         }
       }
     } catch {
@@ -122,9 +122,15 @@ async function voiceFor(speechLang: "ar-SA" | "ur-PK" | "en-US"): Promise<{ nati
     }
   }
   if (preferredVoice && Platform.OS !== "web") {
-    const voices = await phoneVoices();
-    chosenVoice = voices.find((voice) => preferredVoice(voice.language))?.identifier;
-    nativeVoiceFound = Boolean(chosenVoice);
+    // On Android, avoid calling tts.setVoice() for en-US (causes 2-3s reload lag); default warm en-US voice is instant.
+    if (Platform.OS === "android" && speechLang === "en-US") {
+      chosenVoice = undefined;
+      nativeVoiceFound = true;
+    } else {
+      const voices = await phoneVoices();
+      chosenVoice = pickLocalPhoneVoice(voices, preferredVoice)?.identifier;
+      nativeVoiceFound = Boolean(chosenVoice);
+    }
   }
   return { nativeVoiceFound, chosenVoice, chosenWebVoice };
 }
