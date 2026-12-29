@@ -54,6 +54,31 @@ export function resolveBoardWordPictureUri(
   );
 }
 
+/** Returns the colored letter/number glyph for Alphabet/Numeral/Date tiles (matching Talk Board), or null for normal words. */
+export function resolveBoardWordGlyph(
+  w: Pick<CustomWord, "label" | "emoji" | "imageUri">,
+): { text: string; color: string } | null {
+  const outsideParen = (w.label || "").trim().replace(/\s*\([^)]*\)\s*$/, "").trim();
+  const leadSymbol = outsideParen.split(/\s*-\s*/)[0].trim();
+  const isLetterOrNum =
+    /^([a-zA-Z\u00C0-\u017F\u0621-\u064A\u0679-\u06D3]|\d{1,3}|[\u0660-\u0669\u06F0-\u06F9]{1,3}|\d{1,2}(st|nd|rd|th))$/i.test(leadSymbol) &&
+    ["🔡", "🔠", "🔤", "🔢", "🇫🇷", "🇪🇸", "🇩🇪", "🇸🇦", "🇵🇰"].includes(w.emoji || "");
+  if (!isLetterOrNum) return null;
+  const color =
+    w.emoji === "🇩🇪"
+      ? "#b45309"
+      : w.emoji === "🇫🇷"
+      ? "#1d4ed8"
+      : w.emoji === "🇪🇸"
+      ? "#be123c"
+      : w.emoji === "🇸🇦"
+      ? "#047857"
+      : w.emoji === "🇵🇰"
+      ? "#166534"
+      : "#2f5fb3";
+  return { text: leadSymbol, color };
+}
+
 export function boardPictureOptions(current?: CustomCategory | null) {
   const folder = (current?.seedName || current?.name)?.toLowerCase();
   const names = new Set<string>();

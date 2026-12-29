@@ -40,7 +40,7 @@ import { startListening, stopListening, isListening } from "../modules/voice";
 import VoiceMicStatus from "../components/VoiceMicStatus";
 import { parseVoiceCategoryCommand, parseVoicePlan, summarizeVoicePlan, mergeVoicePlan, cleanVoiceSpeechName, getCategoryIconForName, getCategoryColorForName, type ParsedVoiceResult, type VoicePlan, type VoicePlanShelf } from "../modules/voiceCategories";
 import SmartImage from "../components/SmartImage";
-import { resolveBoardWordPictureUri } from "../modules/boardPictureLoading";
+import { resolveBoardWordGlyph, resolveBoardWordPictureUri } from "../modules/boardPictureLoading";
 
 const PASTEL_PALETTE = [
   "#D5E8DF", // mint
@@ -2258,6 +2258,7 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                   displayWords.map((w) => {
                     const sym = getWordSymbol(w.label, w.emoji);
                     const wordPicUri = resolveBoardWordPictureUri(w, activeCategory || currentShelf);
+                    const wordGlyph = !wordPicUri ? resolveBoardWordGlyph(w) : null;
                     return (
                       <View
                         key={w.id}
@@ -2273,7 +2274,7 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                                 currentUri: wordPicUri,
                               });
                             }}
-                            style={[styles.wordBadgeIcon, { backgroundColor: wordPicUri ? "#FFFFFF" : sym.bg, overflow: "hidden" }]}
+                            style={[styles.wordBadgeIcon, { backgroundColor: wordPicUri || wordGlyph ? "#FFFFFF" : sym.bg, overflow: "hidden", borderWidth: wordGlyph ? 1 : 0, borderColor: "#E2E8F0" }]}
                             accessibilityLabel={`Change picture for ${w.label}`}
                             hitSlop={4}
                           >
@@ -2282,6 +2283,10 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                                 source={{ uri: wordPicUri }}
                                 style={{ width: 44, height: 44, borderRadius: 8, resizeMode: "contain" }}
                               />
+                            ) : wordGlyph ? (
+                              <Text style={{ fontSize: wordGlyph.text.length >= 3 ? 15 : wordGlyph.text.length === 2 ? 19 : 24, fontWeight: "900", color: wordGlyph.color }}>
+                                {wordGlyph.text}
+                              </Text>
                             ) : (
                               <Text style={[styles.wordBadgeIconText, { color: sym.color }]}>
                                 {sym.symbol}
@@ -2724,6 +2729,7 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                 displayWords.map((w) => {
                   const sym = getWordSymbol(w.label, w.emoji);
                   const wordPicUri = resolveBoardWordPictureUri(w, activeCategory || currentShelf);
+                  const wordGlyph = !wordPicUri ? resolveBoardWordGlyph(w) : null;
                   return (
                     <View
                       key={w.id}
@@ -2738,7 +2744,7 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                               currentUri: wordPicUri,
                             });
                           }}
-                          style={[styles.wordBadgeIcon, { backgroundColor: wordPicUri ? "#FFFFFF" : sym.bg, overflow: "hidden" }]}
+                          style={[styles.wordBadgeIcon, { backgroundColor: wordPicUri || wordGlyph ? "#FFFFFF" : sym.bg, overflow: "hidden", borderWidth: wordGlyph ? 1 : 0, borderColor: "#E2E8F0" }]}
                           accessibilityLabel={`Change picture for ${w.label}`}
                           hitSlop={4}
                         >
@@ -2747,6 +2753,10 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                               source={{ uri: wordPicUri }}
                               style={{ width: 32, height: 32, borderRadius: 6, resizeMode: "contain" }}
                             />
+                          ) : wordGlyph ? (
+                            <Text style={{ fontSize: wordGlyph.text.length >= 3 ? 13 : wordGlyph.text.length === 2 ? 17 : 22, fontWeight: "900", color: wordGlyph.color }}>
+                              {wordGlyph.text}
+                            </Text>
                           ) : (
                             <Text style={[styles.wordBadgeIconText, { color: sym.color }]}>
                               {sym.symbol}

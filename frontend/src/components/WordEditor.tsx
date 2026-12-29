@@ -7,7 +7,7 @@ import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import type { CustomWord, TileSize } from "../types";
 import { addWord, updateWord, removeWord, getCategory } from "../modules/customCategories";
-import { resolveBoardWordPictureUri } from "../modules/boardPictureLoading";
+import { resolveBoardWordGlyph, resolveBoardWordPictureUri } from "../modules/boardPictureLoading";
 import { startRecording, stopRecording, previewClip, deleteClip } from "../modules/audio";
 import {
   searchImages,
@@ -329,9 +329,16 @@ export default function WordEditor({ visible, catId, word, onClose, onSaved }: P
               >
                 {imageUri ? (
                   <SmartImage source={{ uri: imageUri }} style={styles.previewImg} />
-                ) : (
-                  <Text style={{ fontSize: 34 }}>{emoji}</Text>
-                )}
+                ) : (() => {
+                  const g = resolveBoardWordGlyph({ label, emoji, imageUri });
+                  return g ? (
+                    <Text style={{ fontSize: g.text.length >= 3 ? 20 : g.text.length === 2 ? 26 : 36, fontWeight: "900", color: g.color }}>
+                      {g.text}
+                    </Text>
+                  ) : (
+                    <Text style={{ fontSize: 34 }}>{emoji}</Text>
+                  );
+                })()}
                 <View style={styles.previewBadge}>
                   <Ionicons name="camera" size={11} color="#FFFFFF" />
                 </View>
