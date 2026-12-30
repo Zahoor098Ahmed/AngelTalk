@@ -3875,6 +3875,7 @@ export function addWordsBulk(
   });
 }
 
+/** Set word sorting preference for a category ('alphabetical' or 'as-spoken') */
 /** Sort words according to the category's chosen mode without destroying original w.order. */
 export function sortCategoryWords(
   words: CustomWord[],
@@ -3909,6 +3910,14 @@ export function sortCategoryWords(
 export function setCategoryWordOrder(catId: string, orderMode: "alphabetical" | "as-spoken") {
   return mutate(catId, (c) => {
     c.wordSortOrder = orderMode;
+    if (orderMode === "alphabetical") {
+      c.words = sortWordsForCategory(c.words, c.name);
+    } else {
+      c.words = [...c.words].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    }
+    c.words.forEach((w, i) => {
+      w.order = i;
+    });
   });
 }
 

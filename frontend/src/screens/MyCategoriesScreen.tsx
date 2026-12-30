@@ -2222,6 +2222,7 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                 <Text style={[styles.colHead, styles.colHeadWord, { textAlign: isRtl ? "right" : "left" }]}>
                   {t("colWord", lang)}
                 </Text>
+                {/* Hidden for now — uncomment to restore USE COUNT & LAST USED columns
                 <Text style={[styles.colHead, styles.colHeadCount, { textAlign: "center" }]} numberOfLines={1}>
                   {t("colUseCount", lang)}
                 </Text>
@@ -2230,6 +2231,7 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                     {t("colLastUsed", lang)}
                   </Text>
                 )}
+                */}
                 <Text style={[styles.colHead, styles.colHeadAction, { textAlign: isRtl ? "left" : "right" }]}>
                   {t("colActions", lang)}
                 </Text>
@@ -2305,11 +2307,12 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                                 settings.speechRate
                               );
                             }}
-                            style={{ flex: 1 }}
+                            style={{ flex: 1, paddingRight: 20 }}
                           >
                             <Text
                               style={[
                                 styles.wordLabelText,
+                                { textAlign: "left" },
                                 w.hidden && styles.textHiddenDim,
                               ]}
                               numberOfLines={1}
@@ -2322,6 +2325,7 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                           </Pressable>
                         </View>
 
+                        {/* Hidden for now — uncomment to restore USE COUNT & LAST USED cells
                         <View style={[styles.colCell, styles.colHeadCount]}>
                           <View style={styles.useCountPill}>
                             <Text style={styles.useCountPillText} numberOfLines={1}>
@@ -2337,6 +2341,7 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                             </Text>
                           </View>
                         )}
+                        */}
 
                         <View style={[styles.colCell, styles.colHeadAction, styles.actionsCell]}>
                           {/* Edit Word Button */}
@@ -2706,10 +2711,12 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
 
               {/* Table Header */}
               <View style={styles.tableHead}>
-                <Text style={[styles.colHead, { flex: 1.8 }]}>WORD</Text>
+                <Text style={[styles.colHead, { flex: 1.8 }]}>{t("colWord", lang)}</Text>
+                {/* Hidden for now — uncomment to restore USE & LAST columns
                 <Text style={[styles.colHead, { flex: 1, textAlign: "center" }]}>USE</Text>
                 <Text style={[styles.colHead, { flex: 1, textAlign: "center" }]}>LAST</Text>
-                <View style={{ width: 100 }} />
+                */}
+                <Text style={[styles.colHead, { width: 100, textAlign: "right" }]}>{t("colActions", lang)}</Text>
               </View>
 
               {displayWords.length === 0 ? (
@@ -2775,11 +2782,12 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                               settings.speechRate
                             );
                           }}
-                          style={{ flex: 1 }}
+                          style={{ flex: 1, paddingRight: 16 }}
                         >
                           <Text
                             style={[
                               styles.wordLabelText,
+                              { textAlign: "left" },
                               w.hidden && styles.textHiddenDim,
                             ]}
                             numberOfLines={1}
@@ -2792,6 +2800,7 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                         </Pressable>
                       </View>
 
+                      {/* Hidden for now — uncomment to restore USE & LAST cells
                       <View style={[styles.colCell, { flex: 1, alignItems: "center" }]}>
                         <View style={styles.useCountPill}>
                           <Text style={styles.useCountPillText}>
@@ -2805,6 +2814,7 @@ export default function MyCategoriesScreen({ onBack, onCreate, initialCategoryId
                           {formatLastUsed(w.lastUsedAt)}
                         </Text>
                       </View>
+                      */}
 
                       <View style={[styles.colCell, { width: 100, flexDirection: "row", justifyContent: "flex-end", gap: 10 }]}>
                         {/* Edit Word Button */}
