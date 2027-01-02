@@ -1,12 +1,13 @@
 import { boardPictureOptions, resolveBoardWordPictureUri, warmBoardCategory } from "../modules/boardPictureLoading";
 import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from "react";
-import { View, Pressable, StyleSheet, ScrollView, FlatList, Image, I18nManager, Alert, Modal, useWindowDimensions, Platform } from "react-native";
+import { View, Pressable, StyleSheet, ScrollView, Image, I18nManager, Alert, Modal, useWindowDimensions, Platform } from "react-native";
 import Text from "../components/AppText";
 import TextInput from "../components/AppTextInput";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { ALL_VERB_FORMS, ALL_NOUN_FORMS, type NounFormKey, type ChildProfile, type CustomCategory, type CustomWord, type TabScreen } from "../types";
 import { nounFormsOf, chipImageRepeatCount, singularBaseOf } from "../modules/nounForms";
+import SentenceChipList, { moveChip } from "../components/SentenceChipList";
 import MultiCountView from "../components/MultiCountView";
 import { useSettings } from "../context/SettingsContext";
 import {
@@ -1048,14 +1049,9 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
     [ready, laterSentence, typed, lang, tick],
   );
 
-  const sentenceListRef = useRef<FlatList<Chip>>(null);
-  const prevSentenceLenRef = useRef(sentence.length);
-  useEffect(() => {
-    if (sentence.length > prevSentenceLenRef.current) {
-      sentenceListRef.current?.scrollToEnd({ animated: false });
-    }
-    prevSentenceLenRef.current = sentence.length;
-  }, [sentence.length]);
+  const handleMoveChip = useCallback((from: number, to: number) => {
+    setSentence((prev) => moveChip(prev, from, to));
+  }, []);
 
   const handleRemoveChip = useCallback((index: number) => {
     tapFeedback();
@@ -1618,40 +1614,26 @@ export default function AACBoardScreen({ child, tab, onTabChange, onOpenCategori
                 </View>
               </View>
             ) : (
-              <FlatList
-                ref={sentenceListRef}
-                data={sentence}
-                horizontal
-                keyExtractor={(item) => item.id}
-                showsHorizontalScrollIndicator={false}
-                style={tabletBoard ? { flex: 1.5 } : undefined}
-                contentContainerStyle={styles.msgScroll}
-                keyboardShouldPersistTaps="handled"
-                initialNumToRender={10}
-                maxToRenderPerBatch={8}
-                windowSize={5}
-                removeClippedSubviews
-                getItemLayout={(_data, index) => {
-                  const slotW = width < 560 ? 88 : tabletBoard ? (shortTablet ? 66 : 80) : 114;
-                  return { length: slotW, offset: slotW * index, index };
-                }}
-                renderItem={({ item: c, index: idx }) => {
-                  const chipPicSize = width < 560 ? 54 : shortTablet ? 36 : tabletBoard ? 48 : 76;
-                  const repeatCount = chipImageRepeatCount(sentence, idx);
-                  return (
-                    <SentenceChipItem
-                      chip={c}
-                      idx={idx}
-                      repeatCount={repeatCount}
-                      chipPicSize={chipPicSize}
-                      compactPhone={width < 560}
-                      tabletBoard={tabletBoard}
-                      shortTablet={shortTablet}
-                      labelText={formatSentenceChipLabel(wordLabel(c.label, lang), idx)}
-                      onRemove={handleRemoveChip}
-                    />
-                  );
-                }}
+              <SentenceChipList
+                items={sentence}
+                slotWidth={width < 560 ? 88 : tabletBoard ? (shortTablet ? 66 : 80) : 114}
+                cardWidth={width < 560 ? 78 : tabletBoard ? (shortTablet ? 60 : 72) : 104}
+                cardHeight={width < 560 ? 90 : tabletBoard ? (shortTablet ? 62 : 78) : 116}
+                flex={tabletBoard ? 1.5 : undefined}
+                onMove={handleMoveChip}
+                renderItem={(c, idx) => (
+                  <SentenceChipItem
+                    chip={c}
+                    idx={idx}
+                    repeatCount={chipImageRepeatCount(sentence, idx)}
+                    chipPicSize={width < 560 ? 54 : shortTablet ? 36 : tabletBoard ? 48 : 76}
+                    compactPhone={width < 560}
+                    tabletBoard={tabletBoard}
+                    shortTablet={shortTablet}
+                    labelText={formatSentenceChipLabel(wordLabel(c.label, lang), idx)}
+                    onRemove={handleRemoveChip}
+                  />
+                )}
               />
             )}
             {/* Type or search a word */}

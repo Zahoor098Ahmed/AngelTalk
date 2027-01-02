@@ -125,7 +125,6 @@ export default function QuickOnboardingScreen({ onComplete, onSkipToNormal }: Pr
       age,
       diagnoses: ["autism", "speech-delay"],
       allowedTags: ["aac", "stories", "social", "music"],
-      embedding: [],
       enrolledAt: Date.now(),
       stars: 10,
       badges: ["🌟 First Words Explorer"],

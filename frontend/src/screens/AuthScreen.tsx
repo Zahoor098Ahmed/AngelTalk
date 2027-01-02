@@ -12,14 +12,14 @@ import TextInput from "../components/AppTextInput";
 import LangBadge from "../components/LangBadge";
 import { useSettings } from "../context/SettingsContext";
 import { backendForgotPassword, backendLogin, backendRegister, backendResetPassword, markParentSignedIn } from "../modules/backendSync";
-import { restoreChildrenAfterSignIn } from "../modules/cloudConnect";
+import { restoreAccountChildren } from "../modules/cloudConnect";
 import { setActiveAccount } from "../modules/storage";
 import { COUNTRIES, COUNTRY_AR } from "../modules/countries";
 import { colors, radius } from "../theme";
 
 interface Props {
   /** called once the parent is signed in (new account or existing one) */
-  onSignedIn: () => void;
+  onSignedIn: () => void; returning?: boolean;
 }
 
 /** forgot = ask for the emailed code; reset = enter the code and a new password */
@@ -32,13 +32,13 @@ const MAX_CHILDREN = 10;
 const LOGO_DISC = 114; // at 1x (phones); grows with the screen
 
 /** Parent account gate: the app cannot be used without signing up or signing in. */
-export default function AuthScreen({ onSignedIn }: Props) {
+export default function AuthScreen({ onSignedIn, returning }: Props) {
   const { settings } = useSettings();
   const lang = settings.language;
   const ar = lang === "ar-SA";
   const tr = (en: string, arText: string) => (ar ? arText : en);
 
-  const [mode, setMode] = useState<Mode>("signup");
+  const [mode, setMode] = useState<Mode>(returning ? "signin" : "signup");
   // sign-up is two short steps: 1 = your account, 2 = your family
   const [step, setStep] = useState<1 | 2>(1);
   const [fullName, setFullName] = useState("");
@@ -149,7 +149,7 @@ export default function AuthScreen({ onSignedIn }: Props) {
       setActiveAccount(cleanEmail); // only this parent's children are shown from here on
       // bring the account's children to this phone; offline or on an error the next sync tries again
       if (mode !== "signup") {
-        await Promise.race([restoreChildrenAfterSignIn().catch(() => undefined), new Promise((r) => setTimeout(r, 8000))]);
+        await Promise.race([restoreAccountChildren().catch(() => undefined), new Promise((r) => setTimeout(r, 8000))]);
       }
       onSignedIn();
     } catch (e) {

@@ -4,7 +4,6 @@ import Text from "./AppText";
 import TextInput from "./AppTextInput";
 import { Ionicons } from "@expo/vector-icons";
 import type { ChildProfile, CaregiverPasscard } from "../types";
-import { DIAGNOSIS_LABELS } from "../types";
 import { updateCaregiverPasscard } from "../modules/storage";
 import { colors } from "../theme";
 import { useSettings } from "../context/SettingsContext";
@@ -76,13 +75,11 @@ export default function EmergencyPasscardModal({ visible, child, onClose, onUpda
 
   function handleShare() {
     const childLine = t("epcShareChildLine", lang).replace("{name}", child.name).replace("{age}", String(child.age));
-    const diagnosesLine = t("epcShareDiagnoses", lang).replace("{list}", child.diagnoses.map((d) => DIAGNOSIS_LABELS[d] || d).join(", "));
     const doctorLine = child.doctorContact
       ? t("epcShareDoctorLine", lang).replace("{name}", child.doctorContact.doctorName).replace("{phone}", child.doctorContact.phone)
       : "";
     const text = `${t("epcShareHeader", lang)}
 ${childLine}
-${diagnosesLine}
 
 ${t("epcShareContactHeader", lang)}
 ${cardData.emergencyContactName}: ${cardData.emergencyContactPhone || t("epcShareNotSet", lang)}
@@ -143,13 +140,6 @@ ${cardData.specialInstructions || t("epcShareNone", lang)}
               <View style={{ flex: 1 }}>
                 <Text style={styles.childName}>{child.name}</Text>
                 <Text style={styles.childMeta}>{t("epcAgeProfile", lang).replace("{age}", String(child.age))}</Text>
-                <View style={styles.diagRow}>
-                  {child.diagnoses.map((d) => (
-                    <View key={d} style={styles.diagBadge}>
-                      <Text style={styles.diagBadgeText}>{DIAGNOSIS_LABELS[d] || d}</Text>
-                    </View>
-                  ))}
-                </View>
               </View>
             </View>
 
@@ -411,14 +401,6 @@ const styles = StyleSheet.create({
   avatarText: { color: "white", fontSize: 22, fontWeight: "800" },
   childName: { fontSize: 18, fontWeight: "800", color: "#0f172a" },
   childMeta: { fontSize: 12, color: "#64748b", marginTop: 2 },
-  diagRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 6 },
-  diagBadge: {
-    backgroundColor: "#e0f2fe",
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  diagBadgeText: { color: "#0284c7", fontSize: 10.5, fontWeight: "700" },
 
   emergencyCard: {
     backgroundColor: "#dc2626",

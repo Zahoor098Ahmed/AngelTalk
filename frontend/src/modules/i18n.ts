@@ -14,18 +14,17 @@ export const LANGUAGES: Language[] = [
 ];
 
 export type TKey =
-  | 'appName' | 'scanning' | 'welcome' | 'parentSetup' | 'addChild'
-  | 'childName' | 'childAge' | 'diagnosis' | 'save' | 'cancel'
+  | 'appName' | 'welcome' | 'parentSetup' | 'addChild'
+  | 'childName' | 'childAge' | 'save' | 'cancel'
   | 'next' | 'back' | 'schedule' | 'aacBoard' | 'rewards' | 'calmDown'
   | 'settings' | 'parentHub' | 'doctorPanel' | 'breatheIn' | 'breatheOut'
   | 'hold' | 'wellDone' | 'stars' | 'badges' | 'speak' | 'clear'
   | 'fontSize' | 'highContrast' | 'sound' | 'reduceMotion' | 'language'
-  | 'enrollFace' | 'lookAtCamera' | 'capturingFace' | 'matchFound'
-  | 'noMatch' | 'hello' | 'morning' | 'afternoon' | 'evening' | 'night'
+  | 'hello' | 'morning' | 'afternoon' | 'evening' | 'night'
   | 'content' | 'doctorApproved' | 'selectLanguage' | 'parentPin'
   | 'myDay' | 'breatheStart' | 'feelingCalm' | 'tapToSpeak' | 'sentence'
   | 'needsCategory' | 'feelingsCategory' | 'peopleCategory' | 'actionsCategory' | 'foodCategory'
-  | 'scanningMessage' | 'enrollStep1' | 'enrollStep2' | 'enrollStep3' | 'childAdded'
+  | 'childAdded'
   | 'noChildren' | 'deleteChild' | 'editChild' | 'allowedContent' | 'hello_child'
   // --- AAC board + voice-add (added for full localisation) ---
   | 'talk' | 'home' | 'buildSentence' | 'speakSentence' | 'removeLast' | 'clearSentence'
@@ -124,9 +123,9 @@ export type TKey =
   | 'iMadeMistake' | 'undoOrClearMsg' | 'closeBtn' | 'undoLastWordBtn' | 'clearAllBtn' | 'oopsBtn'
   // --- parent hub screen ---
   | 'registeredChildProfilesCount' | 'addBtnShort' | 'childrenCareDirectoryTitle' | 'childrenCareDirectoryDesc'
-  | 'enrollFirstChildHint' | 'removeChildTitle' | 'removeChildMsg' | 'removeBtnShort'
+  | 'removeChildTitle' | 'removeChildMsg' | 'removeBtnShort'
   | 'ageLabelShort' | 'enrolledSincePrefix' | 'metricWordsPerWeek' | 'metricStreak'
-  | 'metricRoutineShort' | 'metricFaceScan' | 'faceScanActive' | 'faceScanOff'
+  | 'metricRoutineShort'
   | 'launchBoardBtn' | 'passcardBtnLabel'
   // --- home screen ---
   | 'quickAccess' | 'todaySchedule' | 'communicateNow' | 'todaysSchedule'
@@ -141,8 +140,8 @@ export type TKey =
   | 'pTotalWords' | 'pDiffWords' | 'pMostActive' | 'pWeekSummary'
   | 'pM1' | 'pM2' | 'pM3' | 'pM4' | 'pM5' | 'pDaysActive' | 'pActive'
   | 'pDailyUsage' | 'pMostUsed' | 'pWeeklyAdherence' | 'pExportIep' | 'pDataOnDevice'
-  | 'pMathOnly' | 'pOnDeviceOnly' | 'pFaceRecognition' | 'pGeneralConsent'
-  | 'pConsented' | 'pNotEnabled' | 'pNotGiven' | 'pDeleteFace' | 'pNoWordsYet'
+  | 'pOnDeviceOnly' | 'pGeneralConsent'
+  | 'pConsented' | 'pNotEnabled' | 'pNotGiven' | 'pNoWordsYet'
   | 'pTip1' | 'pTip2' | 'pTip3' | 'pTip4' | 'pTip0' | 'pTimes'
   // --- settings ---
   | 'setSpeech' | 'setSpeakingSpeed' | 'setSlow' | 'setNormal' | 'setFast'
@@ -167,13 +166,12 @@ export type TKey =
   | 'activityFallback' | 'rewardPlayFallback' | 'markFirstDoneBtn'
   | 'requiredAlertTitle' | 'requiredAlertMsg' | 'rightNowTimeFor' | 'allTasksFinished' | 'finishedGreatJob'
   // --- enroll child screen ---
-  | 'namePlaceholder' | 'agePlaceholder' | 'selectAllThatApply' | 'faceCaptureFailed'
-  | 'capturingEllipsis' | 'captureBtn' | 'finishBtn' | 'hasBeenAdded' | 'faceUnlockHint'
+  | 'namePlaceholder' | 'agePlaceholder'
+  | 'hasBeenAdded'
   | 'startWithChild' | 'doneCheck' | 'addAnotherChild'
-  // --- face scan screen ---
-  | 'positionFaceHint' | 'holdSteadyHint' | 'noChildEnrolled' | 'checkingFaceEllipsis' | 'adjustingLighting'
-  | 'didntCatchFace' | 'cameraNotAvailable' | 'scanningFaceEllipsis' | 'lookedEverywhere' | 'cameraUnavailableMsg'
-  | 'scanAgainBtn' | 'selectChildBtn' | 'continueWithoutCamera' | 'selectChildProfileBtn' | 'adminPortalBtn'
+  // --- child selection screen ---
+  | 'noChildEnrolled'
+  | 'selectChildBtn' | 'selectChildProfileBtn' | 'adminPortalBtn'
   | 'chooseChildProfileTitle' | 'tapChildProfileHint' | 'ageLabel' | 'welcomeBack'
   // --- category builder screen ---
   | 'cbHeaderTitle' | 'cbReviewTitle' | 'cbHeaderSubInput' | 'cbHeaderSubReview'
@@ -239,7 +237,7 @@ export type TKey =
   | 'admRequired' | 'admEnterCategoryName' | 'admSuccess' | 'admCategoryCreated'
   | 'admDeleteCategoryTitle' | 'admDeleteCategoryMsg' | 'admDelete'
   | 'admDeleteCardTitle' | 'admDeleteCardMsg'
-  | 'admChildrenTitle' | 'admChildrenSubtitle' | 'admEnrollChild' | 'admAgeEnrolled' | 'admNoDiagnoses'
+  | 'admChildrenTitle' | 'admChildrenSubtitle' | 'admEnrollChild' | 'admAgeEnrolled'
   | 'admSetActive' | 'admEditRecord' | 'admNoChildren' | 'admEnrollFirstChild'
   | 'admInvalidInput' | 'admInvalidNameAge' | 'admSaved' | 'admProfileUpdated'
   | 'admDeleteChildTitle' | 'admDeleteChildMsg' | 'admDeleteProfile'
@@ -268,7 +266,7 @@ export type TKey =
   | 'admEditChildTitle' | 'admEditChildSubtitle' | 'admChildNameLabel' | 'admAgeYearsLabel'
   | 'admDensityLabel' | 'admDensityBeginner' | 'admDensityDense'
   | 'admPageStyleLabel' | 'admCategoryFolders' | 'admCategoryFoldersSub' | 'admFixedCoreGrid' | 'admFixedCoreGridSub'
-  | 'admDiagnosesTagsLabel' | 'admSaveChanges'
+  | 'admSaveChanges'
   | 'admBackupModalTitle' | 'admBackupModalSubtitle' | 'admPasteJsonPlaceholder' | 'admCloseBtn' | 'admRestoreData'
   // --- doctor panel screen: therapy/notes/contact/permissions tabs + modals ---
   | 'docRequiredGoalMsg' | 'docGoalSuccessMsg' | 'docDeleteGoalTitle' | 'docDeleteGoalMsg' | 'docDelete' | 'docCancel'
@@ -302,7 +300,7 @@ export type TKey =
   | 'psSentencePictureTitle' | 'psSentencePictureSub'
   | 'psSystemSection' | 'psAccessibilitySub'
   | 'psParentAreaBadge' | 'psHeaderSub' | 'psWelcomeCaregiver' | 'psChildrenConfigured'
-  | 'psChildrenLabel' | 'psActiveStatus' | 'psOfflineAac' | 'psIepReady' | 'psReturnToScanner'
+  | 'psChildrenLabel' | 'psActiveStatus' | 'psOfflineAac' | 'psIepReady' | 'psGoBack'
   // --- sentence picture screen ---
   | 'spExample1' | 'spExample2' | 'spExample3' | 'spExample4' | 'spExample5'
   | 'spNoPollinationsToken' | 'spEngineSlow' | 'spNoAiEngine' | 'spCouldNotMake' | 'spEngineTooLong' | 'spEngineNoResponse'
@@ -354,7 +352,7 @@ export type TKey =
   | 'epcDefaultCalm1' | 'epcDefaultCalm2' | 'epcDefaultCalm3' | 'epcDefaultCalm4'
   | 'epcDefaultAllergy' | 'epcDefaultDietary' | 'epcDefaultSpecial'
   | 'epcSavedTitle' | 'epcSavedBody' | 'epcCommFallback'
-  | 'epcShareHeader' | 'epcShareChildLine' | 'epcShareDiagnoses' | 'epcShareContactHeader'
+  | 'epcShareHeader' | 'epcShareChildLine' | 'epcShareContactHeader'
   | 'epcShareNotSet' | 'epcShareDoctorLine' | 'epcShareCommHeader' | 'epcShareTriggersHeader'
   | 'epcShareCalmHeader' | 'epcShareAllergiesHeader' | 'epcShareSpecialHeader' | 'epcShareNone'
   | 'epcNoPhoneTitle' | 'epcNoPhoneBody'
@@ -381,15 +379,15 @@ export type TKey =
   | 'aacTalkBoard' | 'dailyRoutineSchedule' | 'speechLearningGames' | 'doctorProgressReports'
   | 'parentClinicalToolsSection'
   | 'visualSocialStoriesTitle' | 'visualSocialStoriesDesc'
-  | 'addChildProfileTitle' | 'addChildProfileDesc'
+  | 'addChildProfileTitle'
   | 'myCategoriesWordsTitle' | 'myCategoriesWordsDesc'
   | 'categoryBuilderGenTitle' | 'categoryBuilderGenDesc'
   | 'voiceCommandMatchTitle' | 'voiceCommandMatchDesc'
   | 'phraseLibraryTitle' | 'phraseLibraryDesc'
   | 'contentReviewQueueTitle' | 'contentReviewQueueDesc'
-  | 'parentPortalAddTitle' | 'parentPortalAddDesc'
+  | 'parentPortalAddTitle'
   | 'settingsAccessibilityTitle' | 'settingsAccessibilityDesc'
-  | 'switchChildFaceTitle' | 'switchChildFaceDesc'
+  | 'switchChildTitle' | 'switchChildDesc'
   // --- Caregiver Space / My Categories ---
   | 'caregiverSpaceBadge' | 'shapeVocabTitle' | 'shapeVocabDesc'
   | 'voiceAddBtn' | 'bulkAddBtn' | 'addWordBtn'
@@ -409,13 +407,11 @@ type AllTranslations = { 'en-US': TMap } & Partial<Record<LanguageCode, Partial<
 const T: AllTranslations = {
   'en-US': {
     appName: 'Angel Talk',
-    scanning: 'Looking for you…',
     welcome: 'Welcome!',
     parentSetup: 'Parent Setup',
     addChild: 'Add a Child',
     childName: "Child's Name",
     childAge: "Age (years)",
-    diagnosis: 'Needs',
     save: 'Save',
     cancel: 'Cancel',
     next: 'Next',
@@ -440,11 +436,6 @@ const T: AllTranslations = {
     sound: 'Sound',
     reduceMotion: 'Reduce Motion',
     language: 'Language',
-    enrollFace: 'Register Face',
-    lookAtCamera: 'Look at the camera 😊',
-    capturingFace: 'Got it! 📸',
-    matchFound: "I found you!",
-    noMatch: "New friend! Let's set up.",
     hello: 'Hello',
     morning: 'Good Morning',
     afternoon: 'Good Afternoon',
@@ -453,7 +444,7 @@ const T: AllTranslations = {
     content: 'My Learning',
     doctorApproved: 'Doctor Approved',
     selectLanguage: 'Choose Your Language',
-    parentPin: 'Parent / Doctor Area',
+    parentPin: 'Parent / Therapist Area',
     myDay: 'My Day',
     breatheStart: 'Tap the circle to begin',
     feelingCalm: 'Feeling calm 🌿',
@@ -464,11 +455,7 @@ const T: AllTranslations = {
     peopleCategory: 'People',
     actionsCategory: 'Verbs',
     foodCategory: 'Food',
-    scanningMessage: 'Please look at the camera',
-    enrollStep1: 'Step 1: Look straight ahead',
-    enrollStep2: 'Step 2: Turn a little left',
-    enrollStep3: 'Step 3: Turn a little right',
-    childAdded: 'Child added! 🎉',
+    childAdded: 'Child added!',
     noChildren: 'No children yet. Add one!',
     deleteChild: 'Remove',
     editChild: 'Edit',
@@ -560,7 +547,6 @@ const T: AllTranslations = {
     epcCommFallback: 'Uses Angel Talk AAC board',
     epcShareHeader: '🚨 EMERGENCY CAREGIVER PASSCARD 🚨',
     epcShareChildLine: 'Child: {name} (Age {age})',
-    epcShareDiagnoses: 'Diagnoses: {list}',
     epcShareContactHeader: '📞 PRIMARY EMERGENCY CONTACT:',
     epcShareNotSet: 'Not set',
     epcShareDoctorLine: 'Doctor: Dr. {name} ({phone})',
@@ -790,11 +776,9 @@ const T: AllTranslations = {
     iMadeMistake: 'I made a mistake', undoOrClearMsg: 'Undo the last word or clear all?', closeBtn: 'Close', undoLastWordBtn: 'Undo last word', clearAllBtn: 'Clear all', oopsBtn: 'Oops',
     registeredChildProfilesCount: '{n} registered child profile{s} · {stars} ⭐ earned', addBtnShort: 'Add',
     childrenCareDirectoryTitle: 'Children Care Directory', childrenCareDirectoryDesc: 'Select a child profile to activate their AAC communication board, edit therapy targets, or inspect emergency passcards.',
-    enrollFirstChildHint: 'Tap the button below to enroll your first child with face recognition or photo.',
     removeChildTitle: 'Remove {name}?', removeChildMsg: 'This will delete their profile and communication logs.', removeBtnShort: 'Remove',
     ageLabelShort: 'Age {age}', enrolledSincePrefix: 'Enrolled {date} · {stars} ⭐ earned',
-    metricWordsPerWeek: 'Words / Week', metricStreak: 'Streak', metricRoutineShort: 'Routine', metricFaceScan: 'Face Scan',
-    faceScanActive: 'Active', faceScanOff: 'Off',
+    metricWordsPerWeek: 'Words / Week', metricStreak: 'Streak', metricRoutineShort: 'Routine',
     launchBoardBtn: 'Launch Board', passcardBtnLabel: 'Passcard',
     quickAccess: 'QUICK ACCESS', todaySchedule: "TODAY'S SCHEDULE", communicateNow: 'Communicate Now', todaysSchedule: "Today's Schedule",
     playAGame: 'Play a Game', parentDashboard: 'Progress', levelDeveloping: 'Level: Developing', nextUp: 'Next up',
@@ -812,9 +796,9 @@ const T: AllTranslations = {
     pDaysActive: 'days active', pActive: 'Active',
     pDailyUsage: 'Daily AAC usage (words)', pMostUsed: 'Most used words', pWeeklyAdherence: 'Weekly adherence',
     pExportIep: 'Export IEP Report', pDataOnDevice: 'Data stored on this device',
-    pMathOnly: '✓ Math embedding only — no photos', pOnDeviceOnly: '✓ On-device only — never transmitted',
-    pFaceRecognition: 'Face recognition', pGeneralConsent: 'General consent',
-    pConsented: 'Consented', pNotEnabled: 'Not enabled', pNotGiven: 'Not given', pDeleteFace: 'Delete face data',
+    pOnDeviceOnly: '✓ On-device only — never transmitted',
+    pGeneralConsent: 'General consent',
+    pConsented: 'Consented', pNotEnabled: 'Not enabled', pNotGiven: 'Not given',
     pNoWordsYet: 'No words spoken yet — usage appears here once the Speak board is used.',
     pTip1: 'Try a short AAC session each day to build vocabulary momentum.',
     pTip2: 'Routine adherence is low — review the visual schedule together each morning.',
@@ -856,19 +840,13 @@ const T: AllTranslations = {
     requiredAlertTitle: 'Required', requiredAlertMsg: 'Please enter a task name.',
     rightNowTimeFor: 'Right now, it is time for:', allTasksFinished: 'All tasks are finished for today! Wonderful job!',
     finishedGreatJob: '. Finished! Great job!',
-    namePlaceholder: 'e.g. Ali, Sara, Ahmed', agePlaceholder: 'e.g. 5', selectAllThatApply: '(select all that apply)',
-    faceCaptureFailed: "Couldn't capture your face. Try again.",
-    capturingEllipsis: 'Capturing…', captureBtn: 'Capture', finishBtn: 'Finish!',
-    hasBeenAdded: 'has been added!', faceUnlockHint: 'They can now unlock the app with face recognition.',
+    namePlaceholder: 'e.g. Ali, Sara, Ahmed', agePlaceholder: 'e.g. 5',
+    hasBeenAdded: 'has been added!',
     startWithChild: 'Start with', doneCheck: '✓ Done', addAnotherChild: 'Add another child',
-    positionFaceHint: 'Position your face in the circle', holdSteadyHint: 'Hold steady, looking for you… 😊',
-    noChildEnrolled: 'No child enrolled yet.', checkingFaceEllipsis: 'Checking face…',
-    adjustingLighting: 'Adjusting lighting (Attempt {n}/4)…',
-    didntCatchFace: "Didn't catch the face", cameraNotAvailable: 'Camera not available',
-    scanningFaceEllipsis: 'Scanning Face…', lookedEverywhere: 'Looked everywhere!', cameraUnavailableMsg: 'Camera unavailable',
-    scanAgainBtn: 'Scan Again', selectChildBtn: 'Select Child', continueWithoutCamera: 'Continue Without Camera',
+    noChildEnrolled: 'No child enrolled yet.',
+    selectChildBtn: 'Select Child',
     selectChildProfileBtn: '👦 Select Child Profile', adminPortalBtn: '🛠️ Admin Portal',
-    chooseChildProfileTitle: 'Choose Child Profile', tapChildProfileHint: "Tap your child's profile to open their session:",
+    chooseChildProfileTitle: 'Choose Child Profile', tapChildProfileHint: "Tap your child's profile to begin",
     ageLabel: 'Age', welcomeBack: 'Welcome back, {name}! 🎉',
     cbHeaderTitle: 'Category Builder', cbReviewTitle: 'Review & Save',
     cbHeaderSubInput: 'Create a whole category at once', cbHeaderSubReview: '{name} · {count} words',
@@ -978,7 +956,7 @@ const T: AllTranslations = {
     admDelete: 'Delete',
     admDeleteCardTitle: 'Delete Card?', admDeleteCardMsg: 'Delete "{label}" from this category?',
     admChildrenTitle: 'Child & Patient Records', admChildrenSubtitle: '{count} registered profiles with adaptive AI settings',
-    admEnrollChild: 'Enroll Child', admAgeEnrolled: 'Age: {age} yrs · Enrolled: {date}', admNoDiagnoses: 'No specific diagnoses selected',
+    admEnrollChild: 'Enroll Child', admAgeEnrolled: 'Age: {age} yrs · Enrolled: {date}',
     admSetActive: 'Set Active', admEditRecord: 'Edit Record', admNoChildren: 'No children profiles enrolled yet.',
     admEnrollFirstChild: '+ Enroll First Child',
     admInvalidInput: 'Invalid Input', admInvalidNameAge: 'Please enter a valid name and age.',
@@ -1032,7 +1010,7 @@ const T: AllTranslations = {
     admPageStyleLabel: 'Page-Set Organization Style', admCategoryFolders: 'Category Folders',
     admCategoryFoldersSub: 'Avaz / TouchChat hierarchy', admFixedCoreGrid: 'Fixed Core Grid',
     admFixedCoreGridSub: 'LAMP / Proloquo motor memory',
-    admDiagnosesTagsLabel: 'Diagnoses Tags', admSaveChanges: 'Save Changes',
+    admSaveChanges: 'Save Changes',
     admBackupModalTitle: 'JSON Backup & Restore', admBackupModalSubtitle: 'Paste backup JSON code below to restore system state:',
     admPasteJsonPlaceholder: 'Paste backup JSON string here...', admCloseBtn: 'Close', admRestoreData: 'Restore Data',
     docRequiredGoalMsg: 'Please enter a valid goal title and target count.', docGoalSuccessMsg: 'Therapy goal prescribed and assigned to child.',
@@ -1085,7 +1063,7 @@ const T: AllTranslations = {
     docOccurrencesSuffix: '{count} occurrences', docRecommendationsPrefix: 'Recommendations: ',
     docDefaultRecommendation: 'Continue daily AAC picture board practice', docDoctorFallback: 'Doctor',
     psFamilySection: 'FAMILY & CHILDREN PROFILES', psManageProfiles: 'Manage {count} registered child profile(s)',
-    psEnrolledBadge: '{count} Enrolled', psEnrollSubtitle: 'Enroll child with camera face scan or photo',
+    psEnrolledBadge: '{count} Enrolled', psEnrollSubtitle: 'Add name & age',
     psClinicalSection: 'CLINICAL & THERAPY MANAGEMENT', psDoctorPanelSub: 'Prescribe IEP goals, view A-to-Z performance metrics',
     psClinicalBadge: 'Clinical',
     psAdminTitle: 'Admin Control Center', psAdminSub: 'AAC boards, AI API keys, CSV analytics export',
@@ -1097,7 +1075,7 @@ const T: AllTranslations = {
     psParentAreaBadge: 'Parent Area', psHeaderSub: 'Caregiver & Clinical Administration Hub',
     psWelcomeCaregiver: 'Welcome, Caregiver!', psChildrenConfigured: '{count} child(ren) configured · {stars} ⭐ earned across boards',
     psChildrenLabel: 'Children', psActiveStatus: 'Active', psOfflineAac: 'Offline AAC', psIepReady: 'IEP Ready',
-    psReturnToScanner: 'Return to Face Recognition Scanner',
+    psGoBack: 'Go back',
     spExample1: 'The black cat is under the table', spExample2: 'A small brown dog is behind the big tree',
     spExample3: 'Three red apples are in the basket', spExample4: 'The blue bird is above the house',
     spExample5: 'The girl is sitting on the chair',
@@ -1167,7 +1145,6 @@ const T: AllTranslations = {
     visualSocialStoriesTitle: 'Visual Social Stories',
     visualSocialStoriesDesc: 'Read-aloud guides for dentist, haircut, school & emotions',
     addChildProfileTitle: 'Add Child Profile',
-    addChildProfileDesc: 'Enroll child with face recognition, age & diagnosis',
     myCategoriesWordsTitle: 'My Categories & Words',
     myCategoriesWordsDesc: 'Organize shelves, words, hide/show & delete',
     categoryBuilderGenTitle: 'Category Builder & Generator',
@@ -1179,11 +1156,10 @@ const T: AllTranslations = {
     contentReviewQueueTitle: 'Content Review Queue',
     contentReviewQueueDesc: 'Review, approve or reject vocabulary entries',
     parentPortalAddTitle: 'Parent Portal & Add Child',
-    parentPortalAddDesc: 'Child enrollment, facial recognition & profiles',
     settingsAccessibilityTitle: 'Settings & Accessibility',
     settingsAccessibilityDesc: 'Speech speed, PIN lock, backups & audio options',
-        switchChildFaceTitle: 'Switch Child / Face Login',
-    switchChildFaceDesc: 'Log in another child profile via camera scan',
+        switchChildTitle: 'Switch Child',
+    switchChildDesc: 'Open another child profile',
     caregiverSpaceBadge: 'CAREGIVER SPACE',
     shapeVocabTitle: 'Shape their vocabulary',
     shapeVocabDesc: 'Keep everyday words close, add new shelves, and notice what helps communication flow.',
@@ -1219,13 +1195,11 @@ const T: AllTranslations = {
   },
   'ar-SA': {
     appName: 'أنجل توك',
-    scanning: 'أبحث عنك…',
     welcome: 'أهلاً!',
     parentSetup: 'إعداد الوالدين',
     addChild: 'إضافة طفل',
     childName: 'اسم الطفل',
     childAge: 'العمر',
-    diagnosis: 'الاحتياجات',
     save: 'حفظ',
     cancel: 'إلغاء',
     next: 'التالي',
@@ -1250,11 +1224,6 @@ const T: AllTranslations = {
     sound: 'الصوت',
     reduceMotion: 'تقليل الحركة',
     language: 'اللغة',
-    enrollFace: 'تسجيل الوجه',
-    lookAtCamera: 'انظر إلى الكاميرا 😊',
-    capturingFace: 'تم! 📸',
-    matchFound: 'وجدتك!',
-    noMatch: 'صديق جديد!',
     hello: 'مرحبا',
     morning: 'صباح الخير',
     afternoon: 'مساء الخير',
@@ -1263,7 +1232,7 @@ const T: AllTranslations = {
     content: 'تعلمي',
     doctorApproved: 'موافق من الطبيب',
     selectLanguage: 'اختر لغتك',
-    parentPin: 'منطقة الوالدين',
+    parentPin: 'منطقة الوالدين / المعالج',
     myDay: 'يومي',
     breatheStart: 'اضغط الدائرة للبدء',
     feelingCalm: 'أشعر بالهدوء 🌿',
@@ -1274,11 +1243,7 @@ const T: AllTranslations = {
     peopleCategory: 'أشخاص',
     actionsCategory: 'أفعال',
     foodCategory: 'طعام',
-    scanningMessage: 'انظر إلى الكاميرا',
-    enrollStep1: 'الخطوة 1: انظر مباشرة',
-    enrollStep2: 'الخطوة 2: استدر قليلاً',
-    enrollStep3: 'الخطوة 3: استدر للجهة الأخرى',
-    childAdded: 'تم إضافة الطفل! 🎉',
+    childAdded: 'تم إضافة الطفل!',
     noChildren: 'لا أطفال بعد. أضف واحداً!',
     deleteChild: 'حذف',
     editChild: 'تعديل',
@@ -1367,7 +1332,6 @@ const T: AllTranslations = {
     epcCommFallback: 'يستخدم لوحة Angel Talk للتواصل',
     epcShareHeader: '🚨 بطاقة طوارئ مقدم الرعاية 🚨',
     epcShareChildLine: 'الطفل: {name} (العمر {age})',
-    epcShareDiagnoses: 'الاحتياجات: {list}',
     epcShareContactHeader: '📞 جهة اتصال الطوارئ الرئيسية:',
     epcShareNotSet: 'غير محدد',
     epcShareDoctorLine: 'الطبيب: د. {name} ({phone})',
@@ -1596,11 +1560,9 @@ const T: AllTranslations = {
     iMadeMistake: 'أخطأت', undoOrClearMsg: 'تراجع عن آخر كلمة أم مسح الكل؟', closeBtn: 'إغلاق', undoLastWordBtn: 'تراجع عن آخر كلمة', clearAllBtn: 'مسح الكل', oopsBtn: 'عفواً',
     registeredChildProfilesCount: '{n} ملف طفل مسجل · {stars} ⭐ مكتسبة', addBtnShort: 'إضافة',
     childrenCareDirectoryTitle: 'دليل رعاية الأطفال', childrenCareDirectoryDesc: 'اختر ملف طفل لتفعيل لوحة التواصل الخاصة به، تعديل أهداف العلاج، أو مراجعة بطاقات الطوارئ.',
-    enrollFirstChildHint: 'اضغط الزر أدناه لتسجيل طفلك الأول باستخدام التعرف على الوجه أو صورة.',
     removeChildTitle: 'إزالة {name}؟', removeChildMsg: 'سيؤدي هذا إلى حذف ملفه وسجلات التواصل.', removeBtnShort: 'إزالة',
     ageLabelShort: 'العمر {age}', enrolledSincePrefix: 'مسجَّل منذ {date} · {stars} ⭐ مكتسبة',
-    metricWordsPerWeek: 'كلمات/أسبوع', metricStreak: 'التتابع', metricRoutineShort: 'الروتين', metricFaceScan: 'التعرف على الوجه',
-    faceScanActive: 'مفعّل', faceScanOff: 'متوقف',
+    metricWordsPerWeek: 'كلمات/أسبوع', metricStreak: 'التتابع', metricRoutineShort: 'الروتين',
     launchBoardBtn: 'تشغيل اللوحة', passcardBtnLabel: 'بطاقة الطوارئ',
     quickAccess: 'وصول سريع', todaySchedule: 'جدول اليوم', communicateNow: 'تواصل الآن', todaysSchedule: 'جدول اليوم',
     playAGame: 'العب لعبة', parentDashboard: 'التقدم', levelDeveloping: 'المستوى: في تطور', nextUp: 'التالي',
@@ -1618,9 +1580,9 @@ const T: AllTranslations = {
     pDaysActive: 'أيام نشطة', pActive: 'نشط',
     pDailyUsage: 'استخدام التواصل اليومي (كلمات)', pMostUsed: 'أكثر الكلمات استخداماً', pWeeklyAdherence: 'الالتزام الأسبوعي',
     pExportIep: 'تصدير تقرير الخطة', pDataOnDevice: 'البيانات مخزنة على هذا الجهاز',
-    pMathOnly: '✓ بيانات رياضية فقط — بلا صور', pOnDeviceOnly: '✓ على الجهاز فقط — لا تُرسل أبداً',
-    pFaceRecognition: 'التعرف على الوجه', pGeneralConsent: 'الموافقة العامة',
-    pConsented: 'موافَق عليه', pNotEnabled: 'غير مفعّل', pNotGiven: 'غير ممنوح', pDeleteFace: 'حذف بيانات الوجه',
+    pOnDeviceOnly: '✓ على الجهاز فقط — لا تُرسل أبداً',
+    pGeneralConsent: 'الموافقة العامة',
+    pConsented: 'موافَق عليه', pNotEnabled: 'غير مفعّل', pNotGiven: 'غير ممنوح',
     pNoWordsYet: 'لا كلمات منطوقة بعد — سيظهر الاستخدام هنا عند استخدام لوحة التحدث.',
     pTip1: 'جرّب جلسة تواصل قصيرة كل يوم لبناء المفردات.',
     pTip2: 'الالتزام بالجدول منخفض — راجعوا الجدول المرئي معاً كل صباح.',
@@ -1662,19 +1624,13 @@ const T: AllTranslations = {
     requiredAlertTitle: 'مطلوب', requiredAlertMsg: 'الرجاء إدخال اسم النشاط.',
     rightNowTimeFor: 'الآن، حان وقت:', allTasksFinished: 'انتهت جميع المهام لهذا اليوم! عمل رائع!',
     finishedGreatJob: '. انتهى! عمل رائع!',
-    namePlaceholder: 'مثال: علي، سارة، أحمد', agePlaceholder: 'مثال: ٥', selectAllThatApply: '(اختر كل ما ينطبق)',
-    faceCaptureFailed: 'تعذر التقاط وجهك. حاول مرة أخرى.',
-    capturingEllipsis: 'جارٍ الالتقاط…', captureBtn: 'التقاط', finishBtn: 'إنهاء!',
-    hasBeenAdded: 'تمت إضافته!', faceUnlockHint: 'يمكنه الآن فتح التطبيق بالتعرف على الوجه.',
+    namePlaceholder: 'مثال: علي، سارة، أحمد', agePlaceholder: 'مثال: ٥',
+    hasBeenAdded: 'تمت إضافته!',
     startWithChild: 'ابدأ مع', doneCheck: '✓ تم', addAnotherChild: 'إضافة طفل آخر',
-    positionFaceHint: 'ضع وجهك داخل الدائرة', holdSteadyHint: 'ابقَ ثابتاً، نبحث عنك… 😊',
-    noChildEnrolled: 'لم يتم تسجيل أي طفل بعد.', checkingFaceEllipsis: 'جارٍ التحقق من الوجه…',
-    adjustingLighting: 'جارٍ ضبط الإضاءة (المحاولة {n}/٤)…',
-    didntCatchFace: 'لم يتم التعرف على الوجه', cameraNotAvailable: 'الكاميرا غير متاحة',
-    scanningFaceEllipsis: 'جارٍ فحص الوجه…', lookedEverywhere: 'بحثنا في كل مكان!', cameraUnavailableMsg: 'الكاميرا غير متاحة',
-    scanAgainBtn: 'إعادة المسح', selectChildBtn: 'اختر الطفل', continueWithoutCamera: 'المتابعة بدون كاميرا',
+    noChildEnrolled: 'لم يتم تسجيل أي طفل بعد.',
+    selectChildBtn: 'اختر الطفل',
     selectChildProfileBtn: '👦 اختر ملف الطفل', adminPortalBtn: '🛠️ بوابة الإدارة',
-    chooseChildProfileTitle: 'اختر ملف الطفل', tapChildProfileHint: 'اضغط على ملف طفلك لفتح جلسته:',
+    chooseChildProfileTitle: 'اختر ملف الطفل', tapChildProfileHint: 'اضغط على ملف طفلك للبدء',
     ageLabel: 'العمر', welcomeBack: 'مرحباً بعودتك، {name}! 🎉',
     cbHeaderTitle: 'إنشاء الفئات', cbReviewTitle: 'مراجعة وحفظ',
     cbHeaderSubInput: 'أنشئ فئة كاملة دفعة واحدة', cbHeaderSubReview: '{name} · {count} كلمة',
@@ -1784,7 +1740,7 @@ const T: AllTranslations = {
     admDelete: 'حذف',
     admDeleteCardTitle: 'حذف البطاقة؟', admDeleteCardMsg: 'حذف "{label}" من هذه الفئة؟',
     admChildrenTitle: 'سجلات الأطفال والمرضى', admChildrenSubtitle: '{count} ملف مسجل بإعدادات ذكاء اصطناعي تكيفية',
-    admEnrollChild: 'تسجيل طفل', admAgeEnrolled: 'العمر: {age} سنة · تاريخ التسجيل: {date}', admNoDiagnoses: 'لم يتم تحديد أي تشخيصات',
+    admEnrollChild: 'تسجيل طفل', admAgeEnrolled: 'العمر: {age} سنة · تاريخ التسجيل: {date}',
     admSetActive: 'تفعيل', admEditRecord: 'تعديل السجل', admNoChildren: 'لا يوجد أطفال مسجلون بعد.',
     admEnrollFirstChild: '+ تسجيل أول طفل',
     admInvalidInput: 'إدخال غير صالح', admInvalidNameAge: 'يرجى إدخال اسم وعمر صحيحين.',
@@ -1838,7 +1794,7 @@ const T: AllTranslations = {
     admPageStyleLabel: 'أسلوب تنظيم مجموعة الصفحات', admCategoryFolders: 'مجلدات الفئات',
     admCategoryFoldersSub: 'تسلسل هرمي على طراز Avaz / TouchChat', admFixedCoreGrid: 'شبكة أساسية ثابتة',
     admFixedCoreGridSub: 'ذاكرة حركية على طراز LAMP / Proloquo',
-    admDiagnosesTagsLabel: 'وسوم التشخيص', admSaveChanges: 'حفظ التغييرات',
+    admSaveChanges: 'حفظ التغييرات',
     admBackupModalTitle: 'نسخ احتياطي واستعادة JSON', admBackupModalSubtitle: 'الصق نص JSON الاحتياطي أدناه لاستعادة حالة النظام:',
     admPasteJsonPlaceholder: 'الصق نص JSON الاحتياطي هنا...', admCloseBtn: 'إغلاق', admRestoreData: 'استعادة البيانات',
     docRequiredGoalMsg: 'يرجى إدخال عنوان هدف صالح وعدد مستهدف.', docGoalSuccessMsg: 'تم وصف الهدف العلاجي وتعيينه للطفل.',
@@ -1891,7 +1847,7 @@ const T: AllTranslations = {
     docOccurrencesSuffix: '{count} مرة', docRecommendationsPrefix: 'التوصيات: ',
     docDefaultRecommendation: 'الاستمرار في ممارسة لوحة صور AAC يومياً', docDoctorFallback: 'الطبيب',
     psFamilySection: 'الأسرة وملفات الأطفال', psManageProfiles: 'إدارة {count} ملف طفل مسجل',
-    psEnrolledBadge: '{count} مسجل', psEnrollSubtitle: 'سجّل طفلاً بمسح الوجه بالكاميرا أو بصورة',
+    psEnrolledBadge: '{count} مسجل', psEnrollSubtitle: 'أضف الاسم والعمر',
     psClinicalSection: 'الإدارة السريرية والعلاجية', psDoctorPanelSub: 'وصف أهداف الخطة التعليمية الفردية وعرض مقاييس الأداء الشاملة',
     psClinicalBadge: 'سريري',
     psAdminTitle: 'مركز تحكم المشرف', psAdminSub: 'لوحات AAC، مفاتيح API للذكاء الاصطناعي، تصدير تحليلات CSV',
@@ -1903,7 +1859,7 @@ const T: AllTranslations = {
     psParentAreaBadge: 'منطقة الوالدين', psHeaderSub: 'مركز إدارة مقدم الرعاية والشؤون السريرية',
     psWelcomeCaregiver: 'أهلاً، مقدم الرعاية!', psChildrenConfigured: 'تم إعداد {count} طفل · {stars} ⭐ مكتسبة عبر اللوحات',
     psChildrenLabel: 'الأطفال', psActiveStatus: 'نشط', psOfflineAac: 'AAC دون اتصال', psIepReady: 'جاهز للخطة الفردية',
-    psReturnToScanner: 'العودة إلى ماسح التعرف على الوجه',
+    psGoBack: 'رجوع',
     spExample1: 'القطة السوداء تحت الطاولة', spExample2: 'كلب بني صغير خلف الشجرة الكبيرة',
     spExample3: 'ثلاث تفاحات حمراء في السلة', spExample4: 'الطائر الأزرق فوق البيت',
     spExample5: 'الفتاة جالسة على الكرسي',
@@ -1973,7 +1929,6 @@ const T: AllTranslations = {
     visualSocialStoriesTitle: 'قصص اجتماعية بصرية',
     visualSocialStoriesDesc: 'أدلة ناطقة لزيارة طبيب الأسنان، الحلاقة، المدرسة والمشاعر',
     addChildProfileTitle: 'إضافة ملف طفل',
-    addChildProfileDesc: 'تسجيل الطفل مع التعرف على الوجه، العمر والتشخيص',
     myCategoriesWordsTitle: 'فئاتي وكلماتي',
     myCategoriesWordsDesc: 'تنظيم الرفوف، الكلمات، الإخفاء/الإظهار والحذف',
     categoryBuilderGenTitle: 'منشئ ومولد الفئات',
@@ -1985,11 +1940,10 @@ const T: AllTranslations = {
     contentReviewQueueTitle: 'قائمة مراجعة المحتوى',
     contentReviewQueueDesc: 'مراجعة واعتماد أو رفض مدخلات المفردات',
     parentPortalAddTitle: 'بوابة الوالدين وإضافة طفل',
-    parentPortalAddDesc: 'تسجيل الأطفال، التعرف على الوجه والملفات الشخصية',
     settingsAccessibilityTitle: 'الإعدادات وإمكانية الوصول',
     settingsAccessibilityDesc: 'سرعة النطق، قفل PIN، النسخ الاحتياطي وخيارات الصوت',
-        switchChildFaceTitle: 'تبديل الطفل / تسجيل الدخول بالوجه',
-    switchChildFaceDesc: 'تسجيل الدخول لملف طفل آخر عبر مسح الكاميرا',
+        switchChildTitle: 'تبديل الطفل',
+    switchChildDesc: 'فتح ملف طفل آخر',
     caregiverSpaceBadge: 'مساحة الوالدين ومقدم الرعاية',
     shapeVocabTitle: 'تطوير مفردات الطفل',
     shapeVocabDesc: 'اجعل الكلمات اليومية قريبة، أضف رفوفاً جديدة، وراقب ما يدعم سهولة التواصل.',
@@ -2025,13 +1979,11 @@ const T: AllTranslations = {
   },
   'ur-PK': {
     appName: 'اینجل ٹاک',
-    scanning: 'آپ کو ڈھونڈ رہے ہیں…',
     welcome: 'خوش آمدید!',
     parentSetup: 'والدین سیٹ اپ',
     addChild: 'بچہ شامل کریں',
     childName: 'بچے کا نام',
     childAge: 'عمر',
-    diagnosis: 'ضروریات',
     save: 'محفوظ',
     cancel: 'منسوخ',
     next: 'اگلا',
@@ -2056,11 +2008,6 @@ const T: AllTranslations = {
     sound: 'آواز',
     reduceMotion: 'حرکت کم کریں',
     language: 'زبان',
-    enrollFace: 'چہرہ رجسٹر کریں',
-    lookAtCamera: 'کیمرے کی طرف دیکھیں 😊',
-    capturingFace: 'ہو گیا! 📸',
-    matchFound: 'آپ مل گئے!',
-    noMatch: 'نیا دوست!',
     hello: 'سلام',
     morning: 'صبح بخیر',
     afternoon: 'دوپہر بخیر',
@@ -2069,7 +2016,7 @@ const T: AllTranslations = {
     content: 'میری تعلیم',
     doctorApproved: 'ڈاکٹر منظور',
     selectLanguage: 'اپنی زبان منتخب کریں',
-    parentPin: 'والدین کا علاقہ',
+    parentPin: 'والدین / تھراپسٹ کا حصہ',
     myDay: 'میرا دن',
     breatheStart: 'شروع کرنے کے لیے دائرے کو دبائیں',
     feelingCalm: 'سکون محسوس ہو رہا ہے 🌿',
@@ -2080,11 +2027,7 @@ const T: AllTranslations = {
     peopleCategory: 'لوگ',
     actionsCategory: 'افعال',
     foodCategory: 'کھانا',
-    scanningMessage: 'کیمرے کی طرف دیکھیں',
-    enrollStep1: 'مرحلہ 1: سیدھا دیکھیں',
-    enrollStep2: 'مرحلہ 2: تھوڑا بائیں مڑیں',
-    enrollStep3: 'مرحلہ 3: تھوڑا دائیں مڑیں',
-    childAdded: 'بچہ شامل ہو گیا! 🎉',
+    childAdded: 'بچہ شامل ہو گیا!',
     noChildren: 'ابھی کوئی بچہ نہیں۔ شامل کریں!',
     deleteChild: 'ہٹائیں',
     editChild: 'ترمیم',
@@ -2152,19 +2095,13 @@ const T: AllTranslations = {
     requiredAlertTitle: 'ضروری', requiredAlertMsg: 'براہ کرم سرگرمی کا نام درج کریں۔',
     rightNowTimeFor: 'ابھی وقت ہے:', allTasksFinished: 'آج کے تمام کام مکمل ہو گئے! شاندار کام!',
     finishedGreatJob: '۔ مکمل ہوا! شاندار کام!',
-    namePlaceholder: 'مثلاً: علی، سارہ، احمد', agePlaceholder: 'مثلاً: ۵', selectAllThatApply: '(جو لاگو ہو منتخب کریں)',
-    faceCaptureFailed: 'آپ کا چہرہ کیپچر نہیں ہو سکا۔ دوبارہ کوشش کریں۔',
-    capturingEllipsis: 'کیپچر ہو رہا ہے…', captureBtn: 'کیپچر کریں', finishBtn: 'مکمل کریں!',
-    hasBeenAdded: 'شامل کر دیا گیا ہے!', faceUnlockHint: 'اب وہ چہرے کی شناخت سے ایپ کھول سکتے ہیں۔',
+    namePlaceholder: 'مثلاً: علی، سارہ، احمد', agePlaceholder: 'مثلاً: ۵',
+    hasBeenAdded: 'شامل کر دیا گیا ہے!',
     startWithChild: 'شروع کریں', doneCheck: '✓ مکمل', addAnotherChild: 'ایک اور بچہ شامل کریں',
-    positionFaceHint: 'اپنا چہرہ دائرے میں رکھیں', holdSteadyHint: 'ساکت رہیں، آپ کو ڈھونڈ رہے ہیں… 😊',
-    noChildEnrolled: 'ابھی تک کوئی بچہ شامل نہیں کیا گیا۔', checkingFaceEllipsis: 'چہرہ چیک ہو رہا ہے…',
-    adjustingLighting: 'روشنی ایڈجسٹ ہو رہی ہے (کوشش {n}/۴)…',
-    didntCatchFace: 'چہرہ نہیں پہچانا جا سکا', cameraNotAvailable: 'کیمرہ دستیاب نہیں',
-    scanningFaceEllipsis: 'چہرہ اسکین ہو رہا ہے…', lookedEverywhere: 'ہر جگہ دیکھ لیا!', cameraUnavailableMsg: 'کیمرہ دستیاب نہیں',
-    scanAgainBtn: 'دوبارہ اسکین کریں', selectChildBtn: 'بچہ منتخب کریں', continueWithoutCamera: 'کیمرے کے بغیر جاری رکھیں',
+    noChildEnrolled: 'ابھی تک کوئی بچہ شامل نہیں کیا گیا۔',
+    selectChildBtn: 'بچہ منتخب کریں',
     selectChildProfileBtn: '👦 بچے کا پروفائل منتخب کریں', adminPortalBtn: '🛠️ ایڈمن پورٹل',
-    chooseChildProfileTitle: 'بچے کا پروفائل منتخب کریں', tapChildProfileHint: 'اپنے بچے کا پروفائل دبائیں تاکہ سیشن کھل جائے:',
+    chooseChildProfileTitle: 'بچے کا پروفائل منتخب کریں', tapChildProfileHint: 'اپنے بچے کا پروفائل دبائیں',
     ageLabel: 'عمر',     welcomeBack: 'خوش آمدید، {name}! 🎉',
     hubTitle: 'اینجل ٹاک ہب (Angel Talk Hub)',
     activeChildLabel: 'فعال بچہ: {name}',
@@ -2178,7 +2115,6 @@ const T: AllTranslations = {
     visualSocialStoriesTitle: 'بصری سماجی کہانیاں',
     visualSocialStoriesDesc: 'ڈینٹسٹ، حجامت، اسکول اور جذبات کے لیے بولتی کہانیاں',
     addChildProfileTitle: 'بچے کا پروفائل شامل کریں',
-    addChildProfileDesc: 'چہرے کی شناخت، عمر اور تشخیص کے ساتھ اندراج',
     myCategoriesWordsTitle: 'میرے زمرے اور الفاظ',
     myCategoriesWordsDesc: 'شیلف، الفاظ، چھپانا/دکھانا اور حذف کرنا',
     categoryBuilderGenTitle: 'زمرہ بلڈر اور جنریٹر',
@@ -2190,11 +2126,10 @@ const T: AllTranslations = {
     contentReviewQueueTitle: 'مواد کا جائزہ کیو',
     contentReviewQueueDesc: 'نئے الفاظ کا جائزہ لیں، منظور یا مسترد کریں',
     parentPortalAddTitle: 'والدین پورٹل اور بچہ شامل کریں',
-    parentPortalAddDesc: 'بچوں کا اندراج اور پروفائل مینجمنٹ',
     settingsAccessibilityTitle: 'ترتیبات اور رسائی',
     settingsAccessibilityDesc: 'آواز کی رفتار، پن کوڈ، بیک اپ اور آڈیو',
-    switchChildFaceTitle: 'بچہ تبدیل کریں / فیس لاگ ان',
-    switchChildFaceDesc: 'کیمرہ اسکین سے دوسرے بچے کا پروفائل کھولیں',
+    switchChildTitle: 'بچہ تبدیل کریں',
+    switchChildDesc: 'دوسرے بچے کا پروفائل کھولیں',
     caregiverSpaceBadge: 'نگہداشت کرنے والے کا شعبہ',
     shapeVocabTitle: 'بچے کے ذخیرہ الفاظ کو وسعت دیں',
     shapeVocabDesc: 'روزمرہ کے الفاظ کو قریب رکھیں، نئے شیلف بنائیں، اور رابطے کو آسان بنائیں۔',
@@ -2230,13 +2165,11 @@ const T: AllTranslations = {
   },
   'hi-IN': {
     appName: 'Angel Talk',
-    scanning: 'आपको ढूंढ रहे हैं…',
     welcome: 'स्वागत है!',
     parentSetup: 'माता-पिता सेटअप',
     addChild: 'बच्चा जोड़ें',
     childName: 'बच्चे का नाम',
     childAge: 'उम्र',
-    diagnosis: 'ज़रूरतें',
     save: 'सहेजें',
     cancel: 'रद्द करें',
     next: 'आगे',
@@ -2261,11 +2194,6 @@ const T: AllTranslations = {
     sound: 'ध्वनि',
     reduceMotion: 'गति कम करें',
     language: 'भाषा',
-    enrollFace: 'चेहरा दर्ज करें',
-    lookAtCamera: 'कैमरे की ओर देखें 😊',
-    capturingFace: 'हो गया! 📸',
-    matchFound: 'मिल गए आप!',
-    noMatch: 'नया दोस्त!',
     hello: 'नमस्ते',
     morning: 'सुप्रभात',
     afternoon: 'नमस्कार',
@@ -2274,7 +2202,7 @@ const T: AllTranslations = {
     content: 'मेरी पढ़ाई',
     doctorApproved: 'डॉक्टर अनुमोदित',
     selectLanguage: 'भाषा चुनें',
-    parentPin: 'माता-पिता क्षेत्र',
+    parentPin: 'माता-पिता / थेरेपिस्ट क्षेत्र',
     myDay: 'मेरा दिन',
     breatheStart: 'शुरू करने के लिए वृत्त दबाएं',
     feelingCalm: 'शांत महसूस हो रहा है 🌿',
@@ -2285,11 +2213,7 @@ const T: AllTranslations = {
     peopleCategory: 'लोग',
     actionsCategory: 'क्रियाएं',
     foodCategory: 'खाना',
-    scanningMessage: 'कैमरे की ओर देखें',
-    enrollStep1: 'चरण 1: सीधे देखें',
-    enrollStep2: 'चरण 2: थोड़ा बाएं मुड़ें',
-    enrollStep3: 'चरण 3: थोड़ा दाएं मुड़ें',
-    childAdded: 'बच्चा जोड़ा गया! 🎉',
+    childAdded: 'बच्चा जोड़ा गया!',
     noChildren: 'अभी कोई बच्चा नहीं। जोड़ें!',
     deleteChild: 'हटाएं',
     editChild: 'संपादित करें',
@@ -2298,13 +2222,11 @@ const T: AllTranslations = {
   },
   'es-ES': {
     appName: 'Angel Talk',
-    scanning: 'Te estoy buscando…',
     welcome: '¡Bienvenido!',
     parentSetup: 'Configuración padres',
     addChild: 'Agregar niño',
     childName: 'Nombre del niño',
     childAge: 'Edad',
-    diagnosis: 'Necesidades',
     save: 'Guardar',
     cancel: 'Cancelar',
     next: 'Siguiente',
@@ -2329,11 +2251,6 @@ const T: AllTranslations = {
     sound: 'Sonido',
     reduceMotion: 'Reducir movimiento',
     language: 'Idioma',
-    enrollFace: 'Registrar cara',
-    lookAtCamera: 'Mira la cámara 😊',
-    capturingFace: '¡Listo! 📸',
-    matchFound: '¡Te encontré!',
-    noMatch: '¡Nuevo amigo!',
     hello: 'Hola',
     morning: 'Buenos días',
     afternoon: 'Buenas tardes',
@@ -2342,7 +2259,7 @@ const T: AllTranslations = {
     content: 'Mi Aprendizaje',
     doctorApproved: 'Aprobado por médico',
     selectLanguage: 'Elige tu idioma',
-    parentPin: 'Área de padres',
+    parentPin: 'Área de padres / terapeuta',
     myDay: 'Mi Día',
     breatheStart: 'Toca el círculo para empezar',
     feelingCalm: 'Me siento tranquilo 🌿',
@@ -2353,11 +2270,7 @@ const T: AllTranslations = {
     peopleCategory: 'Personas',
     actionsCategory: 'Acciones',
     foodCategory: 'Comida',
-    scanningMessage: 'Por favor mira a la cámara',
-    enrollStep1: 'Paso 1: Mira al frente',
-    enrollStep2: 'Paso 2: Gira un poco a la izquierda',
-    enrollStep3: 'Paso 3: Gira un poco a la derecha',
-    childAdded: '¡Niño añadido! 🎉',
+    childAdded: '¡Niño añadido!',
     noChildren: 'Sin niños aún. ¡Añade uno!',
     deleteChild: 'Eliminar',
     editChild: 'Editar',
@@ -2366,13 +2279,11 @@ const T: AllTranslations = {
   },
   'fr-FR': {
     appName: 'Angel Talk',
-    scanning: 'Je vous cherche…',
     welcome: 'Bienvenue!',
     parentSetup: 'Configuration parents',
     addChild: 'Ajouter un enfant',
     childName: "Nom de l'enfant",
     childAge: 'Âge',
-    diagnosis: 'Besoins',
     save: 'Enregistrer',
     cancel: 'Annuler',
     next: 'Suivant',
@@ -2397,11 +2308,6 @@ const T: AllTranslations = {
     sound: 'Son',
     reduceMotion: 'Réduire le mouvement',
     language: 'Langue',
-    enrollFace: 'Enregistrer le visage',
-    lookAtCamera: 'Regardez la caméra 😊',
-    capturingFace: 'Capturé! 📸',
-    matchFound: 'Je vous ai trouvé!',
-    noMatch: 'Nouvel ami!',
     hello: 'Bonjour',
     morning: 'Bonjour',
     afternoon: 'Bon après-midi',
@@ -2410,7 +2316,7 @@ const T: AllTranslations = {
     content: 'Mon Apprentissage',
     doctorApproved: 'Approuvé par médecin',
     selectLanguage: 'Choisissez votre langue',
-    parentPin: 'Espace parents',
+    parentPin: 'Espace parents / thérapeute',
     myDay: 'Ma Journée',
     breatheStart: 'Touchez le cercle pour commencer',
     feelingCalm: 'Je me sens calme 🌿',
@@ -2421,11 +2327,7 @@ const T: AllTranslations = {
     peopleCategory: 'Personnes',
     actionsCategory: 'Verbs',
     foodCategory: 'Nourriture',
-    scanningMessage: 'Veuillez regarder la caméra',
-    enrollStep1: 'Étape 1: Regardez droit devant',
-    enrollStep2: 'Étape 2: Tournez un peu à gauche',
-    enrollStep3: 'Étape 3: Tournez un peu à droite',
-    childAdded: 'Enfant ajouté! 🎉',
+    childAdded: 'Enfant ajouté!',
     noChildren: "Pas d'enfants encore. Ajoutez-en un!",
     deleteChild: 'Supprimer',
     editChild: 'Modifier',
@@ -2526,27 +2428,6 @@ const GAME_ANSWERS: Partial<Record<LanguageCode, Record<string, string>>> = {
 };
 export function gameAnswerLabel(englishAnswer: string, lang: LanguageCode): string {
   return GAME_ANSWERS[lang]?.[englishAnswer] ?? englishAnswer;
-}
-
-/** Localised diagnosis / needs labels (a fixed set — not user data). */
-const DIAGNOSIS_I18N: Partial<Record<LanguageCode, Record<string, string>>> = {
-  'ar-SA': {
-    'autism': 'التوحد (ASD)', 'down-syndrome': 'متلازمة داون', 'speech-delay': 'تأخر النطق / اللغة',
-    'adhd': 'فرط الحركة ونقص الانتباه', 'hearing-impairment': 'ضعف السمع', 'visual-impairment': 'ضعف البصر',
-    'dyslexia': 'عسر القراءة / صعوبة تعلم', 'cerebral-palsy': 'الشلل الدماغي / صعوبة حركية',
-    'intellectual-disability': 'إعاقة ذهنية', 'sensory-processing': 'اضطراب المعالجة الحسية',
-    'non-verbal': 'غير ناطق', 'general': 'احتياجات خاصة عامة',
-  },
-  'ur-PK': {
-    'autism': 'آٹزم (ASD)', 'down-syndrome': 'ڈاؤن سنڈروم', 'speech-delay': 'گفتار / زبان میں تاخیر',
-    'adhd': 'اے ڈی ایچ ڈی', 'hearing-impairment': 'سماعت کی کمزوری', 'visual-impairment': 'بینائی کی کمزوری',
-    'dyslexia': 'ڈسلیکسیا / سیکھنے کی معذوری', 'cerebral-palsy': 'دماغی فالج / حرکت میں دشواری',
-    'intellectual-disability': 'ذہنی معذوری', 'sensory-processing': 'حسی پروسیسنگ ڈس آرڈر',
-    'non-verbal': 'غیر لسانی', 'general': 'عمومی خصوصی ضروریات',
-  },
-};
-export function diagnosisLabel(key: string, englishFallback: string, lang: LanguageCode): string {
-  return DIAGNOSIS_I18N[lang]?.[key] ?? englishFallback;
 }
 
 /**

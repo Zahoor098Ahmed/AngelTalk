@@ -14,5 +14,6 @@ export function formatSentenceChipLabel(text: string, index: number): string {
   const clean = (text || "").trim();
   if (!clean) return "";
   if (index === 0) return clean.charAt(0).toUpperCase() + clean.slice(1).toLowerCase();
+  if (/^I(['’](m|ll|ve|d))?$/i.test(clean)) return clean.charAt(0).toUpperCase() + clean.slice(1).toLowerCase(); // "I" is always a capital
   return clean.toLowerCase();
 }

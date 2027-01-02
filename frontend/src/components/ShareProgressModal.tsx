@@ -7,7 +7,6 @@ import { tapFeedback } from "../modules/haptics";
 import { useSettings } from "../context/SettingsContext";
 import { t } from "../modules/i18n";
 import type { ChildProfile, TherapyGoal, CareLogEntry } from "../types";
-import { DIAGNOSIS_LABELS } from "../types";
 
 interface Props {
   visible: boolean;
@@ -57,9 +56,6 @@ export default function ShareProgressModal({
       day: "numeric",
     });
 
-    const diagnosesStr =
-      child.diagnoses.map((d) => DIAGNOSIS_LABELS[d] || d).join(", ") || "General AAC Support";
-
     const topWordsStr =
       topWords.length > 0
         ? topWords.map(([w, c]) => `${w} (${c}x)`).join(", ")
@@ -96,7 +92,6 @@ export default function ShareProgressModal({
 ANGEL TALK CLINICAL PROGRESS & THERAPY REPORT
 =====================================================
 Patient / Child: ${child.name} (Age: ${child.age} yrs)
-Clinical Diagnoses: ${diagnosesStr}
 Enrolled: ${new Date(child.enrolledAt).toLocaleDateString()}
 Report Date: ${today}
 
@@ -274,13 +269,6 @@ Sent securely via Angel Talk AAC & Pediatric Support Portal.`;
                 <Text style={styles.childMeta}>
                   {child.age} years old · Enrolled {new Date(child.enrolledAt).toLocaleDateString()}
                 </Text>
-                <View style={[styles.diagRow, isRtl && { flexDirection: "row-reverse" }]}>
-                  {child.diagnoses.map((d) => (
-                    <View key={d} style={styles.diagBadge}>
-                      <Text style={styles.diagBadgeText}>{DIAGNOSIS_LABELS[d] || d}</Text>
-                    </View>
-                  ))}
-                </View>
               </View>
             </View>
 
@@ -538,23 +526,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: "#475569",
     marginTop: 2,
-  },
-  diagRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 6,
-    marginTop: 6,
-  },
-  diagBadge: {
-    backgroundColor: "#dbeafe",
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  diagBadgeText: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: "#1d4ed8",
   },
   sectionHeading: {
     fontSize: 13,

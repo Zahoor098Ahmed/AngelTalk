@@ -2,9 +2,6 @@ const { getDefaultConfig } = require("expo/metro-config");
 
 const config = getDefaultConfig(__dirname);
 
-// Bundle the on-device face AI: model weights (.bin) and the face-api script kept as text (.txt)
-config.resolver.assetExts.push("bin", "txt");
-
 const fs = require("fs");
 const http = require("node:http");
 const path = require("path");

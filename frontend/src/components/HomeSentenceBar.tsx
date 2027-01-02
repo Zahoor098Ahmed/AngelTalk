@@ -1,7 +1,8 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { View, Pressable, ScrollView, FlatList, StyleSheet, TextInput, useWindowDimensions } from "react-native";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { View, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions } from "react-native";
 import Text from "./AppText";
 import { Ionicons } from "@expo/vector-icons";
+import SentenceChipList, { moveChip } from "./SentenceChipList";
 import SmartImage from "./SmartImage";
 import MultiCountView from "./MultiCountView";
 import { chipImageRepeatCount } from "../modules/nounForms";
@@ -223,14 +224,9 @@ export default function HomeSentenceBar({ onOpenCategory }: Props) {
     }
   }
 
-  const listRef = useRef<FlatList<Chip>>(null);
-  const prevLenRef = useRef(sentence.length);
-  useEffect(() => {
-    if (sentence.length > prevLenRef.current) {
-      listRef.current?.scrollToEnd({ animated: false });
-    }
-    prevLenRef.current = sentence.length;
-  }, [sentence.length]);
+  const handleMoveChip = useCallback((from: number, to: number) => {
+    setSentence((prev) => moveChip(prev, from, to));
+  }, []);
 
   const handleRemoveChip = useCallback((idx: number) => {
     tapFeedback();
@@ -254,24 +250,14 @@ export default function HomeSentenceBar({ onOpenCategory }: Props) {
             </View>
           </View>
         ) : (
-          <FlatList
-            ref={listRef}
-            data={sentence}
-            horizontal
-            keyExtractor={(item) => item.id}
-            showsHorizontalScrollIndicator={false}
-            style={tablet ? { flex: 1.5 } : undefined}
-            contentContainerStyle={styles.scroll}
-            keyboardShouldPersistTaps="handled"
-            initialNumToRender={10}
-            maxToRenderPerBatch={8}
-            windowSize={5}
-            removeClippedSubviews
-            getItemLayout={(_data, index) => {
-              const slotW = phone ? 88 : tablet ? (short ? 66 : 80) : 114;
-              return { length: slotW, offset: slotW * index, index };
-            }}
-            renderItem={({ item: c, index: idx }) => (
+          <SentenceChipList
+            items={sentence}
+            slotWidth={phone ? 88 : tablet ? (short ? 66 : 80) : 114}
+            cardWidth={phone ? 78 : tablet ? (short ? 60 : 72) : 104}
+            cardHeight={phone ? 90 : tablet ? (short ? 62 : 78) : 116}
+            flex={tablet ? 1.5 : undefined}
+            onMove={handleMoveChip}
+            renderItem={(c, idx) => (
               <HomeChipItem
                 chip={c}
                 idx={idx}

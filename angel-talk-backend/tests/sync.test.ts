@@ -222,3 +222,63 @@ describe("Local-only personal content policy", () => {
     }
   });
 });
+
+describe("One account on two devices", () => {
+  const account = (email: string, childLimit: number) => ({
+    email, password: "Password123!", fullName: "Two Devices", country: "Saudi Arabia", childLimit, termsAccepted: true, role: "parent",
+  });
+  const push = (token: string, children: [string, string][]) =>
+    request(app).post("/api/v1/sync/push").set("Authorization", `Bearer ${token}`).send({
+      mutations: children.map(([id, name]) => ({
+        table: "children", id, action: "UPSERT", clientUpdatedAt: new Date().toISOString(), data: { name, age: 5, diagnoses: ["general"] },
+      })),
+    });
+  const names = async (token: string) => {
+    const res = await request(app).get("/api/v1/sync/pull").set("Authorization", `Bearer ${token}`);
+    return ((res.body.data.tables.children ?? []) as { name: string }[]).map((c) => c.name).sort();
+  };
+
+  it("shows the same children on both and accepts the rest once the limit is raised", async () => {
+    const laptop = (await request(app).post("/api/v1/auth/register").send(account("two@test.com", 2))).body.data.accessToken;
+    const phone = (await request(app).post("/api/v1/auth/login").send({ email: "two@test.com", password: "Password123!" })).body.data.accessToken;
+
+    const first = await push(laptop, [["c1", "Ali"], ["c2", "Sara"], ["c3", "Omar"]]);
+    expect(first.body.data.results.map((r: { status: string }) => r.status)).toEqual(["applied", "applied", "rejected"]);
+    // the app recognises this reason by its first words (cloudConnect.ts)
+    expect(first.body.data.results[2].reason).toMatch(/^Child limit/);
+    expect(await names(phone)).toEqual(["Ali", "Sara"]);
+
+    await request(app).patch("/api/v1/auth/me/child-limit").set("Authorization", `Bearer ${phone}`).send({ childLimit: 3 }).expect(200);
+    await push(laptop, [["c3", "Omar"]]);
+    expect(await names(phone)).toEqual(["Ali", "Omar", "Sara"]);
+  });
+
+  it("removes a child on both devices and frees its place", async () => {
+    const laptop = (await request(app).post("/api/v1/auth/register").send(account("gone@test.com", 1))).body.data.accessToken;
+    const phone = (await request(app).post("/api/v1/auth/login").send({ email: "gone@test.com", password: "Password123!" })).body.data.accessToken;
+    await push(laptop, [["d1", "Ali"]]);
+    const remove = () =>
+      request(app).post("/api/v1/sync/push").set("Authorization", `Bearer ${phone}`).send({
+        mutations: [{ table: "children", id: "d1", action: "DELETE", clientUpdatedAt: new Date(Date.now() + 1000).toISOString(), data: {} }],
+      });
+    expect((await remove()).body.data.results[0].status).toBe("applied");
+    // the other device learns it from deletedAt
+    const pulled = await request(app).get("/api/v1/sync/pull").set("Authorization", `Bearer ${laptop}`);
+    expect(pulled.body.data.tables.children[0]).toMatchObject({ _id: "d1", deletedAt: expect.any(String) });
+    // a device that has not heard yet cannot bring it back, and removing twice is recognised by the app
+    expect((await push(laptop, [["d1", "Ali"]])).body.data.results[0].reason).toMatch(/^Unauthorized access/);
+    expect((await remove()).body.data.results[0].reason).toMatch(/^Unauthorized access/);
+    // limit 1: the place is free again
+    expect((await push(laptop, [["d2", "Sara"]])).body.data.results[0].status).toBe("applied");
+  });
+
+  it("refuses a child of another account with the reason the app relies on", async () => {
+    const owner = (await request(app).post("/api/v1/auth/register").send(account("owner@test.com", 3))).body.data.accessToken;
+    const other = (await request(app).post("/api/v1/auth/register").send(account("other@test.com", 3))).body.data.accessToken;
+    await push(owner, [["k1", "Ali"]]);
+    const res = await push(other, [["k1", "Ali"]]);
+    expect(res.body.data.results[0].status).toBe("rejected");
+    expect(res.body.data.results[0].reason).toMatch(/^Unauthorized access/);
+    expect(await names(other)).toEqual([]);
+  });
+});

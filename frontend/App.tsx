@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useSyncExternalStore } from "react";
 import { Asset } from "expo-asset";
 import type { ReactNode } from "react";
 import { View, Pressable, ActivityIndicator, StyleSheet, ScrollView, Platform, useWindowDimensions } from "react-native";
@@ -15,9 +15,8 @@ import LangBadge from "./src/components/LangBadge";
 import Logo from "./src/components/Logo";
 
 import LandingScreen from "./src/screens/LandingScreen";
-import FaceScanScreen from "./src/screens/FaceScanScreen";
+import SelectChildScreen from "./src/screens/SelectChildScreen";
 import HomeScreen from "./src/screens/HomeScreen";
-import FaceAIHost from "./src/components/FaceAIHost";
 import ParentSetupScreen from "./src/screens/ParentSetupScreen";
 import EnrollChildScreen from "./src/screens/EnrollChildScreen";
 import AccessibilityScreen from "./src/screens/AccessibilityScreen";
@@ -32,6 +31,7 @@ import ContentReviewQueueScreen from "./src/screens/ContentReviewQueueScreen";
 import VoiceCommandMatchScreen from "./src/screens/VoiceCommandMatchScreen";
 import SocialStoriesScreen from "./src/screens/SocialStoriesScreen";
 import { startAutomaticBackups } from "./src/modules/automaticBackup";
+import { loadChildren, subscribeChildren } from "./src/modules/storage";
 import { startCloudConnect } from "./src/modules/cloudConnect";
 import { ensureCategoriesLoaded } from "./src/modules/customCategories";
 import AuthScreen from "./src/screens/AuthScreen";
@@ -63,7 +63,7 @@ if (Platform.OS === "web" && typeof document !== "undefined" && !document.getEle
 type Screen =
   | "landing"
   | "onboarding-quick"
-  | "face-scan"
+  | "select-child"
   | "parent-setup"
   | "account"
   | "enroll-child"
@@ -77,7 +77,7 @@ type Screen =
   | "voice-command"
   | "accessibility"
   | "pin-progress"
-  | "pin-face";
+  | "pin-switch-child";
 
 const TAB_LABEL: Record<TabScreen, string> = {
   home: "Home",
@@ -117,6 +117,7 @@ function AppInner() {
   }, []);
   // parent account gate: null while checking, false = must sign up / sign in before anything else
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  const [returning, setReturning] = useState(false); // the session ended: open "Sign in", not "Sign up"
   useEffect(() => {
     let alive = true;
     isSignedIn()
@@ -126,15 +127,20 @@ function AppInner() {
       alive = false;
     };
   }, []);
-  const [screen, setScreen] = useState<Screen>("face-scan");
+  const [screen, setScreen] = useState<Screen>("select-child");
   const [currentTab, setCurrentTab] = useState<TabScreen>("home");
   const [currentChild, setCurrentChild] = useState<ChildProfile | null>(null);
+  // the open child was removed (here or on another device): back to choosing a child
+  const savedChildren = useSyncExternalStore(subscribeChildren, loadChildren);
+  useEffect(() => {
+    if (currentChild && !savedChildren.some((c) => c.id === currentChild.id)) setCurrentChild(null);
+  }, [savedChildren, currentChild]);
   const [categoryReturnScreen, setCategoryReturnScreen] = useState<"speak" | "more">("more");
   const [categoryInitialId, setCategoryInitialId] = useState<string | null>(null);
   // the category picked on the Home screen; the Talk board opens inside it
   const [talkCategoryId, setTalkCategoryId] = useState<string | null>(null);
   const [accountReturnScreen, setAccountReturnScreen] = useState<Screen>("more");
-  const [enrollReturnScreen, setEnrollReturnScreen] = useState<Screen>("face-scan");
+  const [enrollReturnScreen, setEnrollReturnScreen] = useState<Screen>("select-child");
   const lang = settings.language;
   const tabLabels: Record<TabScreen, string> = {
     home: t("home", lang),
@@ -164,14 +170,15 @@ function AppInner() {
     // no parent account on this phone yet: nothing else in the app opens until they sign up or sign in
     body = (
       <AuthScreen
+        returning={returning}
         onSignedIn={() => {
           setSignedIn(true);
-          go("face-scan");
+          go("select-child");
         }}
       />
     );
   } else if (screen === "landing") {
-    body = <LandingScreen onGetStarted={() => go("face-scan")} />;
+    body = <LandingScreen onGetStarted={() => go("select-child")} />;
   /* Commented out per user request (Onboarding steps 1, 2, 3)
   } else if (screen === "onboarding-quick") {
     body = (
@@ -181,22 +188,23 @@ function AppInner() {
           setCurrentTab("speak");
           go("main");
         }}
-        onSkipToNormal={() => go("face-scan")}
+        onSkipToNormal={() => go("select-child")}
       />
     );
   */
-  } else if (screen === "face-scan") {
+  } else if (screen === "select-child") {
     body = (
-      <FaceScanScreen
-        onMatch={(child) => {
+      <SelectChildScreen
+        onSelect={(child) => {
           setCurrentChild(child);
           setCurrentTab("home");
           go("main");
         }}
-        onNoMatch={() => go("parent-setup")}
         onParentArea={() => go("parent-setup")}
+        onSignInAgain={() => { setReturning(true); setSignedIn(false); }}
+        onOpenSettings={() => go("accessibility")}
         onEnrollChild={() => {
-          setEnrollReturnScreen("face-scan");
+          setEnrollReturnScreen("select-child");
           go("enroll-child");
         }}
       />
@@ -229,10 +237,10 @@ function AppInner() {
               ? "review-queue"
               : s === "accessibility"
               ? "accessibility"
-              : "face-scan"
+              : "select-child"
           );
         }}
-        onBack={() => go(currentChild ? "main" : "face-scan")}
+        onBack={() => go(currentChild ? "main" : "select-child")}
       />
     );
   } else if (screen === "account") {
@@ -243,7 +251,7 @@ function AppInner() {
           onSignedOut={() => {
             setCurrentChild(null);
             setSignedIn(false);
-            go("face-scan");
+            go("select-child");
           }}
         />
       </PinGate>
@@ -348,11 +356,11 @@ function AppInner() {
             setEnrollReturnScreen("more");
           }
           if (targetScreen === "account") setAccountReturnScreen("more");
-          // Switch Child / Face Login asks for the parent password first, like Settings
-          if (targetScreen === "face-scan") return go("pin-face");
+          // Switch Child asks for the parent password first, like Settings
+          if (targetScreen === "select-child") return go("pin-switch-child");
           go(targetScreen);
         }}
-        onBack={() => go(currentChild ? "main" : "face-scan")}
+        onBack={() => go(currentChild ? "main" : "select-child")}
       />
     );
   } else if (screen === "my-categories") {
@@ -404,10 +412,10 @@ function AppInner() {
         />
       </PinGate>
     );
-  } else if (screen === "pin-face") {
+  } else if (screen === "pin-switch-child") {
     body = (
-      <PinGate title={t("switchChildFaceTitle", lang)} onCancel={() => go("more")}>
-        <AfterPin run={() => go("face-scan")} />
+      <PinGate title={t("switchChildTitle", lang)} onCancel={() => go("more")}>
+        <AfterPin run={() => go("select-child")} />
       </PinGate>
     );
   } else if (screen === "accessibility") {
@@ -418,14 +426,15 @@ function AppInner() {
     );
   } else {
     body = (
-      <FaceScanScreen
-        onMatch={(child) => {
+      <SelectChildScreen
+        onSelect={(child) => {
           setCurrentChild(child);
           setCurrentTab("home");
           go("main");
         }}
-        onNoMatch={() => go("parent-setup")}
         onParentArea={() => go("parent-setup")}
+        onSignInAgain={() => { setReturning(true); setSignedIn(false); }}
+        onOpenSettings={() => go("accessibility")}
         onEnrollChild={() => go("enroll-child")}
       />
     );
@@ -474,7 +483,7 @@ function MoreMenu({
   const adminRows: { key: Screen; label: string; icon: keyof typeof Ionicons.glyphMap; color: string; desc: string }[] = [
     { key: "my-categories", label: t("myCategoriesWordsTitle", lang), icon: "folder-open", color: "#10b981", desc: t("myCategoriesWordsDesc", lang) },
     { key: "accessibility", label: t("settingsAccessibilityTitle", lang), icon: "settings", color: "#64748b", desc: t("settingsAccessibilityDesc", lang) },
-    { key: "face-scan", label: t("switchChildFaceTitle", lang), icon: "scan-circle", color: colors.forest, desc: t("switchChildFaceDesc", lang) },
+    { key: "select-child", label: t("switchChildTitle", lang), icon: "people-circle", color: colors.forest, desc: t("switchChildDesc", lang) },
     {
       key: "account",
       label: lang === "ar-SA" ? "الحساب وتسجيل الخروج" : lang === "ur-PK" ? "اکاؤنٹ اور سائن آؤٹ" : "Account & Sign out",
@@ -580,7 +589,6 @@ export default function App() {
       <SettingsProvider>
         <StatusBar style="dark" />
         <AppInner />
-        <FaceAIHost />
       </SettingsProvider>
     </SafeAreaProvider>
   );

@@ -6,6 +6,7 @@ const CHILDREN_KEY = "kiddocare_children";
 export const PARENT_KEY = "angeltalk_parent_account_email";
 const SETTINGS_KEY = "kiddocare_settings";
 const USAGE_KEY = "kiddocare_usage";
+const REMOVED_KEY = "angeltalk_removed_children";
 
 const DEFAULT_SETTINGS: AppSettings = {
   language: "en-US",
@@ -69,18 +70,22 @@ let childrenCache: ChildProfile[] = [];
 /** Children of other parent accounts used on this phone: kept safe, never shown. */
 let otherAccountsChildren: ChildProfile[] = [];
 let activeAccount: string | null = null;
+/** Children the parent removed here that the server has not been told about yet (it may be offline). */
+let removedCache: { id: string; account: string }[] = [];
 let settingsCache: AppSettings = DEFAULT_SETTINGS;
 let usageCache: Record<string, UsageData> = {};
 let hydrated = false;
 
 export async function hydrateStorage(): Promise<void> {
   try {
-    const [rawChildren, rawSettings, rawUsage, parentEmail] = await Promise.all([
+    const [rawChildren, rawSettings, rawUsage, parentEmail, rawRemoved] = await Promise.all([
       AsyncStorage.getItem(CHILDREN_KEY),
       AsyncStorage.getItem(SETTINGS_KEY),
       AsyncStorage.getItem(USAGE_KEY),
       AsyncStorage.getItem(PARENT_KEY),
+      AsyncStorage.getItem(REMOVED_KEY),
     ]);
+    removedCache = rawRemoved ? JSON.parse(rawRemoved) : [];
     activeAccount = parentEmail;
     // children saved before accounts existed have no email: they go to the signed-in parent
     let needsSave = splitByAccount(rawChildren ? JSON.parse(rawChildren) : []);
@@ -114,22 +119,32 @@ export async function hydrateStorage(): Promise<void> {
   hydrated = true;
 }
 
-/** Fills the two lists from all saved children; true when a child without an email was given to the signed-in parent. */
+/** Face login was removed from the app: drop the face data older versions saved with a child. */
+function withoutFaceData(child: ChildProfile): ChildProfile {
+  const copy = { ...child } as Record<string, unknown>;
+  for (const key of OLD_FACE_KEYS) delete copy[key];
+  return copy as unknown as ChildProfile;
+}
+const OLD_FACE_KEYS = ["embedding", "faceDescriptors", "learnedFaceDescriptors", "faceVersion", "faceConsent"];
+
+/** Fills the two lists from all saved children; true when something changed that must be saved. */
 function splitByAccount(all: ChildProfile[]): boolean {
   const email = activeAccount;
-  let claimed = false;
+  let changed = false;
   const mine: ChildProfile[] = [];
   const others: ChildProfile[] = [];
-  for (const c of all) {
+  for (const saved of all) {
+    const c = withoutFaceData(saved);
+    if (OLD_FACE_KEYS.some((key) => key in saved)) changed = true;
     if (email && !c.accountEmail) {
-      claimed = true;
+      changed = true;
       mine.push({ ...c, accountEmail: email });
     } else if (email && c.accountEmail === email) mine.push(c);
     else others.push(c);
   }
   childrenCache = mine;
   otherAccountsChildren = others;
-  return claimed;
+  return changed;
 }
 
 /** The parent whose children are shown right now (null = signed out). */
@@ -144,7 +159,7 @@ export function setActiveAccount(email: string | null): void {
   if (splitByAccount(all)) saveChildren(childrenCache);
 }
 
-/** After an account is deleted: removes its children, face data and progress from this phone, then signs out. */
+/** After an account is deleted: removes its children and progress from this phone, then signs out. */
 export function forgetActiveAccountChildren(): void {
   for (const c of childrenCache) delete usageCache[c.id];
   saveUsage();
@@ -159,6 +174,21 @@ export function adoptChildren(ids: string[]): void {
   if (!found.length || !activeAccount) return;
   otherAccountsChildren = otherAccountsChildren.filter((c) => !wanted.has(c.id));
   saveChildren([...childrenCache, ...found.map((c) => ({ ...c, accountEmail: activeAccount ?? undefined }))]);
+}
+
+/** Marks a child that belongs to another parent account whose email is not known on this device. */
+const UNKNOWN_ACCOUNT = "other-account";
+
+/**
+ * The server says these children belong to another account: stop showing them here.
+ * Nothing is deleted; they come back when their own parent signs in (see adoptChildren).
+ */
+export function setAsideChildren(ids: string[]): void {
+  const aside = new Set(ids);
+  const moved = childrenCache.filter((c) => aside.has(c.id));
+  if (!moved.length || !activeAccount) return;
+  otherAccountsChildren = [...otherAccountsChildren, ...moved.map((c) => ({ ...c, accountEmail: UNKNOWN_ACCOUNT }))];
+  saveChildren(childrenCache.filter((c) => !aside.has(c.id)));
 }
 
 function migrateUsage(input: Record<string, UsageData>): Record<string, UsageData> {
@@ -196,6 +226,15 @@ export function isHydrated(): boolean {
   return hydrated;
 }
 
+const childrenListeners = new Set<() => void>();
+/** Calls back whenever the list of children changes (also when one arrives from another device). */
+export function subscribeChildren(listener: () => void): () => void {
+  childrenListeners.add(listener);
+  return () => {
+    childrenListeners.delete(listener);
+  };
+}
+
 export function loadChildren(): ChildProfile[] {
   return childrenCache;
 }
@@ -226,6 +265,7 @@ function sanitizeChildrenForStorage(children: ChildProfile[]): ChildProfile[] {
 export function saveChildren(children: ChildProfile[]): void {
   const email = activeAccount;
   childrenCache = email ? children.map((c) => (c.accountEmail === email ? c : { ...c, accountEmail: email })) : children;
+  childrenListeners.forEach((listener) => listener());
   const sanitized = sanitizeChildrenForStorage([...otherAccountsChildren, ...childrenCache]);
   const payload = JSON.stringify(sanitized);
   AsyncStorage.setItem(CHILDREN_KEY, payload).catch((err) => {
@@ -252,8 +292,37 @@ export function updateChild(updated: ChildProfile): void {
   import("./cloudConnect").then((m) => m.syncNow()).catch(() => {});
 }
 
+function saveRemoved(): void {
+  AsyncStorage.setItem(REMOVED_KEY, JSON.stringify(removedCache)).catch(() => {});
+}
+
+/** Removed here, still to be removed on the server: a sync must not bring these back. */
+export function getRemovedChildren(): string[] {
+  return removedCache.filter((r) => r.account === activeAccount).map((r) => r.id);
+}
+
+/** The server has removed these children too. */
+export function forgetRemovedChildren(ids: string[]): void {
+  removedCache = removedCache.filter((r) => !ids.includes(r.id));
+  saveRemoved();
+}
+
+/** Takes children and their progress off this device. */
+export function dropChildren(ids: string[]): void {
+  const gone = childrenCache.filter((c) => ids.includes(c.id));
+  if (!gone.length) return;
+  for (const c of gone) delete usageCache[c.id];
+  saveUsage();
+  saveChildren(childrenCache.filter((c) => !ids.includes(c.id)));
+}
+
+/** The parent removes a child: here at once, on the server and the other devices with the next sync. */
 export function deleteChild(id: string): void {
-  saveChildren(childrenCache.filter((c) => c.id !== id));
+  if (activeAccount) {
+    removedCache = [...removedCache.filter((r) => r.id !== id), { id, account: activeAccount }];
+    saveRemoved();
+  }
+  dropChildren([id]);
   import("./cloudConnect").then((m) => m.syncNow()).catch(() => {});
 }
 

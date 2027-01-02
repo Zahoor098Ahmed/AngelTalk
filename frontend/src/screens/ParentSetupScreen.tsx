@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useState, useSyncExternalStore } from "react";
 import { View, Pressable, StyleSheet, ScrollView } from "react-native";
 import Text from "../components/AppText";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -6,17 +6,18 @@ import { Ionicons } from "@expo/vector-icons";
 import type { AppScreen, ChildProfile } from "../types";
 import { useSettings } from "../context/SettingsContext";
 import { useResponsive } from "../modules/responsive";
-import { loadChildren } from "../modules/storage";
+import { loadChildren, subscribeChildren } from "../modules/storage";
 import { t, TKey } from "../modules/i18n";
 import { tapFeedback } from "../modules/haptics";
 import Mascot from "../components/Mascot";
+import RemoveChildModal, { RemoveChildButton } from "../components/RemoveChildModal";
 import LangBadge from "../components/LangBadge";
 import { colors } from "../theme";
 
 interface Props {
   onNavigate: (screen: AppScreen) => void;
   onBack: () => void;
-  /** opens the app for this child without a face scan */
+  /** opens the app for this child */
   onOpenChild: (child: ChildProfile) => void;
 }
 
@@ -34,7 +35,8 @@ export default function ParentSetupScreen({ onNavigate, onBack, onOpenChild }: P
   const { settings } = useSettings();
   const lang = settings.language;
   const tt = (k: TKey) => t(k, lang);
-  const children = useMemo(() => loadChildren(), []);
+  const children = useSyncExternalStore(subscribeChildren, loadChildren);
+  const [removing, setRemoving] = useState<ChildProfile | null>(null);
   const totalStars = children.reduce((s, c) => s + (c.stars ?? 0), 0);
 
   // Angel Talk only wires up the screens the Talk Board actually has —
@@ -51,32 +53,6 @@ export default function ParentSetupScreen({ onNavigate, onBack, onOpenChild }: P
           title: t("addChild", lang),
           subtitle: tt("psEnrollSubtitle"),
           color: colors.forest,
-        },
-      ],
-    },
-    {
-      title: tt("psContentSection"),
-      items: [
-        {
-          screen: "my-categories",
-          icon: "albums",
-          title: tt("psCategoryBuilderTitle"),
-          subtitle: tt("psCategoryBuilderSub"),
-          color: "#10b981",
-        },
-        {
-          screen: "phrase-library",
-          icon: "chatbubbles",
-          title: t("rowPhraseLibrary", lang),
-          subtitle: lang === "ar-SA" ? "إدارة العبارات التي يمكن مطابقتها بالصوت" : "Manage phrases the child can match by voice",
-          color: "#8b5cf6",
-        },
-        {
-          screen: "review-queue",
-          icon: "checkmark-done-circle",
-          title: t("rowContentReviewQueue", lang),
-          subtitle: lang === "ar-SA" ? "مراجعة الصور المعلّقة قبل إضافتها للوحة" : "Approve or reject pending pictures before they reach the board",
-          color: "#c98a3d",
         },
       ],
     },
@@ -159,33 +135,34 @@ export default function ParentSetupScreen({ onNavigate, onBack, onOpenChild }: P
             </View>
           </View>
 
-          {/* Open a child without the face scan: needed for children with no face saved on this phone
-              (added without the camera, or back on a new phone after sign-in) */}
+          {/* Open a child */}
           {children.length > 0 && (
             <View style={styles.sectionWrap}>
               <Text style={styles.sectionHeading}>{lang === "ar-SA" ? "فتح ملف طفل" : lang === "ur-PK" ? "بچے کا پروفائل کھولیں" : "Open a child"}</Text>
               <View style={[styles.itemsList, isTablet && styles.itemsListTablet]}>
                 {children.map((child) => (
-                  <Pressable
-                    key={child.id}
-                    onPress={() => {
-                      tapFeedback();
-                      onOpenChild(child);
-                    }}
-                    style={[styles.itemCard, isTablet && styles.itemCardTablet]}
-                    accessibilityRole="button"
-                  >
-                    <View style={[styles.itemIconCircle, { backgroundColor: colors.forest + "18" }]}>
-                      <Ionicons name="person" size={22} color={colors.forest} />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.itemTitle}>{child.name}</Text>
-                      <Text style={styles.itemSub}>
-                        {t("ageLabel", lang)} {child.age}
-                      </Text>
-                    </View>
-                    <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
-                  </Pressable>
+                  <View key={child.id} style={[styles.itemCard, isTablet && styles.itemCardTablet]}>
+                    <Pressable
+                      onPress={() => {
+                        tapFeedback();
+                        onOpenChild(child);
+                      }}
+                      style={styles.childOpen}
+                      accessibilityRole="button"
+                    >
+                      <View style={[styles.itemIconCircle, { backgroundColor: colors.forest + "18" }]}>
+                        <Ionicons name="person" size={22} color={colors.forest} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.itemTitle}>{child.name}</Text>
+                        <Text style={styles.itemSub}>
+                          {t("ageLabel", lang)} {child.age}
+                        </Text>
+                      </View>
+                      <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
+                    </Pressable>
+                    <RemoveChildButton child={child} onPress={() => setRemoving(child)} />
+                  </View>
                 ))}
               </View>
             </View>
@@ -234,11 +211,12 @@ export default function ParentSetupScreen({ onNavigate, onBack, onOpenChild }: P
             }}
             style={styles.returnBtn}
           >
-            <Ionicons name="scan-outline" size={18} color="#64748b" />
-            <Text style={styles.returnBtnText}>{tt("psReturnToScanner")}</Text>
+            <Ionicons name="arrow-back" size={18} color="#64748b" />
+            <Text style={styles.returnBtnText}>{tt("psGoBack")}</Text>
           </Pressable>
         </ScrollView>
       </SafeAreaView>
+      <RemoveChildModal child={removing} askPasscode onClose={() => setRemoving(null)} />
     </View>
   );
 }
@@ -363,6 +341,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: "#f1f5f9",
   },
+  childOpen: { flex: 1, flexDirection: "row", alignItems: "center", gap: 14 },
   itemCardTablet: {
     width: "48.8%",
     backgroundColor: "#ffffff",

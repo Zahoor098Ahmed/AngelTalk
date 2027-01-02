@@ -71,9 +71,15 @@ export async function speak(
   }
 }
 
+/** Emojis are only for the eyes: a voice would read 🎉 aloud as "party popper". */
+const EMOJI = /(?:\p{Extended_Pictographic}|\p{Regional_Indicator})(?:\uFE0F|\u200D|\p{Emoji_Modifier}|\p{Extended_Pictographic}|\p{Regional_Indicator})*/gu;
+function withoutEmoji(text: string): string {
+  return text.replace(EMOJI, " ").replace(/\s+/g, " ").trim() || text.trim();
+}
+
 /** The words the voice really says, and in which language. */
 function speechTextFor(text: string, lang: LanguageCode | string): { textToSpeak: string; speechLang: "ar-SA" | "ur-PK" | "en-US" } {
-  let textToSpeak = text.trim();
+  let textToSpeak = withoutEmoji(text);
   if (lang === "ar-SA" && !/[\u0600-\u06FF]/.test(textToSpeak)) {
     textToSpeak = wordLabel(textToSpeak, "ar-SA") || textToSpeak;
   } else if (lang === "ur-PK" && !/[\u0600-\u06FF]/.test(textToSpeak)) {

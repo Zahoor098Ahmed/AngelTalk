@@ -1,19 +1,23 @@
-import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ComponentRef } from "react";
 import { View, Pressable, StyleSheet, ScrollView, Alert, Share, Modal, Platform, useWindowDimensions } from "react-native";
 import Text from "../components/AppText";
 import TextInput from "../components/AppTextInput";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useSettings } from "../context/SettingsContext";
 import { LANGUAGES, t, applyLanguageDirection } from "../modules/i18n";
-import { ALL_VERB_FORMS, ALL_NOUN_FORMS, type LanguageCode, type NounFormKey, type VerbFormKey } from "../types";
+import { ALL_VERB_FORMS, ALL_NOUN_FORMS, type ChildProfile, type LanguageCode, type NounFormKey, type VerbFormKey } from "../types";
 import { loadPasscode, hasPasscode, setPasscode, clearPasscode, checkPasscode } from "../modules/passcode";
 import { buildBackup, ensureCategoriesLoaded, restoreBackup, retranslateSeedBoard, setSeedLanguage, bottomTabCategories, getCategory, categoryPictureFor } from "../modules/customCategories";
 import { playWord } from "../modules/audio";
 import { colors, radius } from "../theme";
 import { Ionicons } from "@expo/vector-icons";
 import SmartImage from "../components/SmartImage";
+import ChildAvatar from "../components/ChildAvatar";
+import RemoveChildModal, { RemoveChildButton } from "../components/RemoveChildModal";
 import BackupSettings from "../components/BackupSettings";
 import { getChildLimit, refreshChildLimit, updateChildLimit } from "../modules/backendSync";
+import { syncNow } from "../modules/cloudConnect";
+import { loadChildren, subscribeChildren } from "../modules/storage";
 
 interface Props {
   onBack: () => void;
@@ -36,6 +40,9 @@ export default function AccessibilityScreen({ onBack }: Props) {
   const { settings, update } = useSettings();
   // number of children the parent account allows (sign-up choice, changeable here)
   const [childLimit, setChildLimit] = useState<number | null>(null);
+  const savedChildren = useSyncExternalStore(subscribeChildren, loadChildren);
+  const childCount = savedChildren.length;
+  const [removing, setRemoving] = useState<ChildProfile | null>(null);
   const [childLimitBusy, setChildLimitBusy] = useState(false);
   const [childLimitMsg, setChildLimitMsg] = useState<string | null>(null);
   useEffect(() => {
@@ -56,6 +63,7 @@ export default function AccessibilityScreen({ onBack }: Props) {
     setChildLimitMsg(null);
     try {
       setChildLimit(await updateChildLimit(next));
+      void syncNow(); // children that were over the old limit can go to the other devices now
     } catch (e) {
       setChildLimitMsg(e instanceof Error ? e.message : "Could not change the number of children.");
     } finally {
@@ -374,7 +382,27 @@ export default function AccessibilityScreen({ onBack }: Props) {
               </Pressable>
             </View>
           </View>
+          {childLimit && childCount > childLimit ? (
+            <Text style={[styles.subLabel, { color: "#b42318" }]}>
+              {lang === "ar-SA"
+                ? `يوجد ${childCount} أطفال على هذا الجهاز. اختر ${childCount} ليظهروا جميعاً على أجهزتك الأخرى.`
+                : `This device has ${childCount} children. Choose ${childCount} so all of them also show on your other devices.`}
+            </Text>
+          ) : null}
           {childLimitMsg ? <Text style={[styles.subLabel, { color: "#b42318" }]}>{childLimitMsg}</Text> : null}
+          {savedChildren.map((child, i) => (
+            <View key={child.id} style={styles.childLimitCard}>
+              <ChildAvatar child={child} index={i} size={42} />
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={styles.childLimitTitle}>{child.name}</Text>
+                <Text style={styles.childLimitSub}>
+                  {t("ageLabel", lang)} {child.age}
+                </Text>
+              </View>
+              <RemoveChildButton child={child} onPress={() => setRemoving(child)} />
+            </View>
+          ))}
+          <RemoveChildModal child={removing} onClose={() => setRemoving(null)} />
 
           {/* ---- admin ---- */}
           <Text style={styles.sectionTitle}>{t("setParentControls", lang)}</Text>

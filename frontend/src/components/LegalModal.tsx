@@ -42,8 +42,8 @@ const EN: { heading: string; updated: string; sections: Section[] } = {
       title: "3. Information we collect",
       body: [
         "Parent account: your name, email address, password (stored encrypted), country, the number of children, and your phone number if you choose to give it.",
-        "Child profiles: the child's name, age and needs you enter, so the app can be set up for them.",
-        "The child's board (words, pictures, settings) and face data for face sign-in are kept on your device.",
+        "Child profiles: the child's name and age you enter, so the app can be set up for them.",
+        "The child's board (words, pictures, settings) is kept on your device.",
         "We do not sell your information and we do not show advertising.",
       ],
     },

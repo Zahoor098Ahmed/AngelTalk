@@ -12,21 +12,6 @@ export type DiagnosisType =
   | 'non-verbal'
   | 'general';
 
-export const DIAGNOSIS_LABELS: Record<DiagnosisType, string> = {
-  'autism': 'Autism (ASD)',
-  'down-syndrome': 'Down Syndrome',
-  'speech-delay': 'Speech / Language Delay',
-  'adhd': 'ADHD',
-  'hearing-impairment': 'Hearing Impairment',
-  'visual-impairment': 'Visual Impairment',
-  'dyslexia': 'Dyslexia / Learning Disability',
-  'cerebral-palsy': 'Cerebral Palsy / Motor Difficulty',
-  'intellectual-disability': 'Intellectual Disability',
-  'sensory-processing': 'Sensory Processing Disorder',
-  'non-verbal': 'Non-verbal',
-  'general': 'General Special Needs',
-};
-
 export type ContentTag =
   | 'colors' | 'numbers' | 'shapes' | 'animals' | 'music'
   | 'stories' | 'aac' | 'breathing' | 'schedule' | 'social'
@@ -122,20 +107,13 @@ export interface ChildProfile {
   age: number;
   /** Email of the parent account this child was added under; only that account sees the child on this phone. */
   accountEmail?: string;
+  /** No longer asked or shown; kept because the server record has it. */
   diagnoses: DiagnosisType[];
   allowedTags: ContentTag[];
-  embedding: number[];
-  /** Face AI descriptors (128 numbers each) of the enrolment photos. */
-  faceDescriptors?: number[][];
-  /** Looks recognised later with high confidence (newest few); enrolment descriptors are kept forever. */
-  learnedFaceDescriptors?: number[][];
-  /** Face AI version the descriptors were made with (see FACE_AI_VERSION). */
-  faceVersion?: number;
   enrolledAt: number;
   stars: number;
   badges: string[];
   photoUrl?: string;
-  faceConsent?: boolean;
   generalConsent?: boolean;
   therapyGoals?: TherapyGoal[];
   doctorContact?: DoctorContact;
@@ -229,7 +207,7 @@ export type AppScreen =
   | 'landing'
   | 'account'
   | 'onboarding-quick'
-  | 'face-scan'
+  | 'select-child'
   | 'home'
   | 'speak'
   | 'schedule'

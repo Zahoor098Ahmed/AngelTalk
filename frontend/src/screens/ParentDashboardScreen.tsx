@@ -5,7 +5,6 @@ import TextInput from "../components/AppTextInput";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import type { ChildProfile, TabScreen, CareLogEntry, TherapyGoal } from "../types";
-import { DIAGNOSIS_LABELS } from "../types";
 import {
   getUsage,
   updateChild,
@@ -15,7 +14,7 @@ import {
 } from "../modules/storage";
 import { useSettings } from "../context/SettingsContext";
 import { useResponsive } from "../modules/responsive";
-import { t, diagnosisLabel, type TKey } from "../modules/i18n";
+import { t, type TKey } from "../modules/i18n";
 import LangBadge from "../components/LangBadge";
 import TabBar from "../components/TabBar";
 import EmergencyPasscardModal from "../components/EmergencyPasscardModal";
@@ -190,46 +189,10 @@ export default function ParentDashboardScreen({
     setShareDoctorModalOpen(true);
   }
 
-  function toggleFaceConsent(value: boolean) {
-    if (!value) {
-      Alert.alert("Turn off face recognition?", "This will erase the stored face data for this child.", [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Turn off",
-          style: "destructive",
-          onPress: () => {
-            const updated = { ...child, faceConsent: false, embedding: [] };
-            updateChild(updated);
-            onUpdateChild(updated);
-          },
-        },
-      ]);
-    } else {
-      const updated = { ...child, faceConsent: true };
-      updateChild(updated);
-      onUpdateChild(updated);
-    }
-  }
-
   function toggleGeneralConsent(value: boolean) {
     const updated = { ...child, generalConsent: value };
     updateChild(updated);
     onUpdateChild(updated);
-  }
-
-  function deleteFaceData() {
-    Alert.alert("Delete face data?", "This cannot be undone. The child will need to be re-enrolled to use face recognition again.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => {
-          const updated = { ...child, embedding: [], faceConsent: false };
-          updateChild(updated);
-          onUpdateChild(updated);
-        },
-      },
-    ]);
   }
 
   return (
@@ -276,15 +239,6 @@ export default function ParentDashboardScreen({
               {tt("ageYearsEnrolledDays").replace("{age}", String(child.age)).replace("{days}", String(daysActive))} · {child.stars || 0} ⭐
             </Text>
           </View>
-        </View>
-
-        {/* Diagnoses Chips */}
-        <View style={[styles.diagRow, isTablet && styles.diagRowTablet]}>
-          {child.diagnoses.map((d) => (
-            <View key={d} style={styles.diagChip}>
-              <Text style={styles.diagChipText}>{diagnosisLabel(d, DIAGNOSIS_LABELS[d], lang)}</Text>
-            </View>
-          ))}
         </View>
 
         {/* SubTabs Navigation Bar */}
@@ -895,28 +849,7 @@ Daily Target: ${child.stars ?? 0} Stars Earned! Keep up the great work!`;
             <>
               <View style={styles.privacyInfo}>
                 <Text style={styles.privacyInfoTitle}>{tt("pDataOnDevice")}</Text>
-                <Text style={styles.privacyInfoLine}>{tt("pMathOnly")}</Text>
                 <Text style={styles.privacyInfoLine}>{tt("pOnDeviceOnly")}</Text>
-              </View>
-
-              <View style={styles.toggleRow}>
-                <View>
-                  <Text style={styles.toggleLabel}>{tt("pFaceRecognition")}</Text>
-                  <Text
-                    style={[
-                      styles.toggleSub,
-                      { color: child.faceConsent !== false ? colors.greenDeep : colors.textLight },
-                    ]}
-                  >
-                    {child.faceConsent !== false ? tt("pConsented") : tt("pNotEnabled")}
-                  </Text>
-                </View>
-                <Switch
-                  value={child.faceConsent !== false}
-                  onValueChange={toggleFaceConsent}
-                  trackColor={{ true: colors.greenDeep, false: colors.border }}
-                  thumbColor="white"
-                />
               </View>
 
               <View style={styles.toggleRow}>
@@ -939,9 +872,6 @@ Daily Target: ${child.stars ?? 0} Stars Earned! Keep up the great work!`;
                 />
               </View>
 
-              <Pressable onPress={deleteFaceData} style={styles.deleteBtn}>
-                <Text style={styles.deleteText}>{tt("pDeleteFace")}</Text>
-              </Pressable>
             </>
           )}
         </ScrollView>
@@ -1145,14 +1075,6 @@ const styles = StyleSheet.create({
   },
   childName: { fontSize: 16, fontWeight: "800", color: colors.textDark },
   childSub: { fontSize: 12, color: colors.textMid, marginTop: 1 },
-  diagRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, paddingHorizontal: 20, marginTop: 8 },
-  diagRowTablet: {
-    maxWidth: 860,
-    alignSelf: "center",
-    width: "100%",
-  },
-  diagChip: { backgroundColor: colors.forestLight, paddingHorizontal: 9, paddingVertical: 3, borderRadius: 10 },
-  diagChipText: { color: colors.forestDark, fontSize: 11, fontWeight: "700" },
 
   subTabs: {
     flexDirection: "row",
@@ -1380,14 +1302,6 @@ const styles = StyleSheet.create({
   },
   toggleLabel: { fontSize: 15, fontWeight: "700", color: colors.textDark },
   toggleSub: { fontSize: 12, marginTop: 2, fontWeight: "600" },
-  deleteBtn: {
-    borderWidth: 1.5,
-    borderColor: colors.danger,
-    borderRadius: radius,
-    paddingVertical: 14,
-    alignItems: "center",
-  },
-  deleteText: { color: colors.danger, fontWeight: "700" },
 
   /* Section header */
   sectionHeaderRow: {

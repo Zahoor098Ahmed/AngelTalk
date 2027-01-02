@@ -95,6 +95,46 @@ export async function checkServerHealth(): Promise<boolean> {
   }
 }
 
+let renewing: Promise<string | null> | null = null;
+
+/**
+ * A new access token in place of the expired one, or null when that is not possible.
+ * Only one renewal runs at a time: the server takes a refresh token used twice for a stolen one
+ * and signs the parent out on every device.
+ */
+async function renewAccessToken(expired: string): Promise<string | null> {
+  renewing ??= (async () => {
+    const renew = async (): Promise<string | null> => {
+      // another request (or another browser tab) may have renewed it already
+      const current = await getAccessToken();
+      if (current && current !== expired) return current;
+      const refreshToken = await AsyncStorage.getItem(REFRESH_TOKEN_KEY);
+      if (!refreshToken) return null;
+      const res = await fetch(`${BACKEND_URL}/api/v1/auth/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refreshToken }),
+      });
+      if (!res.ok) {
+        // only a real "no" ends the session; a busy or broken server does not
+        if (res.status === 401 || res.status === 403) await clearTokens();
+        return null;
+      }
+      const data = (await res.json())?.data;
+      if (!data?.accessToken || !data?.refreshToken) return null;
+      await setTokens(data.accessToken, data.refreshToken);
+      return data.accessToken as string;
+    };
+    const locks = Platform.OS === "web" && typeof navigator !== "undefined" ? navigator.locks : undefined;
+    return locks ? await locks.request("angeltalk-renew-session", renew) : await renew();
+  })()
+    .catch(() => null) // offline: keep the session and try again later
+    .finally(() => {
+      renewing = null;
+    });
+  return renewing;
+}
+
 /**
  * Standard fetch with auth header & automatic token refresh
  */
@@ -115,29 +155,12 @@ export async function authFetch(endpoint: string, options: RequestInit = {}): Pr
   const url = `${BACKEND_URL}${endpoint.startsWith("/") ? endpoint : `/${endpoint}`}`;
   let res = await fetch(url, { ...options, headers });
 
-  // Handle 401 token refresh
-  if (res.status === 401 && !endpoint.includes("/auth/")) {
-    const refreshToken = await AsyncStorage.getItem(REFRESH_TOKEN_KEY);
-    if (refreshToken) {
-      try {
-        const refreshRes = await fetch(`${BACKEND_URL}/api/v1/auth/refresh`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ refreshToken }),
-        });
-        if (refreshRes.ok) {
-          const data = await refreshRes.json();
-          if (data.data?.accessToken && data.data?.refreshToken) {
-            await setTokens(data.data.accessToken, data.data.refreshToken);
-            headers.set("Authorization", `Bearer ${data.data.accessToken}`);
-            res = await fetch(url, { ...options, headers });
-          }
-        } else {
-          await clearTokens();
-        }
-      } catch {
-        /* ignore refresh network fail */
-      }
+  // the access token lasts 15 minutes: get a new one and send the request again
+  if (res.status === 401 && token) {
+    const renewed = await renewAccessToken(token);
+    if (renewed) {
+      headers.set("Authorization", `Bearer ${renewed}`);
+      res = await fetch(url, { ...options, headers });
     }
   }
 
@@ -263,6 +286,7 @@ export async function getChildLimit(): Promise<number | null> {
 export async function updateChildLimit(childLimit: number): Promise<number> {
   const res = await authFetch("/api/v1/auth/me/child-limit", { method: "PATCH", body: JSON.stringify({ childLimit }) });
   const json = await res.json().catch(() => null);
+  if (res.status === 401) throw new Error("Your sign-in has ended. Sign out and sign in again with the same email, then change the number.");
   if (!res.ok) throw new Error(serverMessage(json, "Could not change the number of children."));
   await rememberChildLimit(json?.data?.childLimit ?? childLimit);
   return json?.data?.childLimit ?? childLimit;

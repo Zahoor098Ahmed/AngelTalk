@@ -19,7 +19,7 @@ import {
   isDeletedWord,
   topLevelCategories,
 } from "./customCategories";
-import { adoptChildren, defaultTags, getActiveAccount, loadChildren, saveChildren } from "./storage";
+import { adoptChildren, defaultTags, dropChildren, forgetRemovedChildren, getActiveAccount, getRemovedChildren, loadChildren, saveChildren, setAsideChildren } from "./storage";
 import { buildProfileRecords } from "./cloudProfiles";
 import { canonicalWordEn, registerTranslations } from "./i18n";
 import { registerVerbForms, sFormOf, type VerbForms } from "./verbForms";
@@ -37,6 +37,25 @@ type Mutation = { table: string; id: string; action: "UPSERT" | "DELETE"; client
 let started = false;
 let running: Promise<void> | null = null;
 let again = false;
+
+// ---------- something the parent must do before syncing can go on ----------
+
+/** "signin": the session ended; "limit": this many children do not fit in the number the parent chose. */
+export type SyncNotice = { kind: "signin" } | { kind: "limit"; count: number };
+let notice: SyncNotice | null = null;
+const noticeListeners = new Set<() => void>();
+export const getSyncNotice = (): SyncNotice | null => notice;
+export function subscribeSyncNotice(listener: () => void): () => void {
+  noticeListeners.add(listener);
+  return () => {
+    noticeListeners.delete(listener);
+  };
+}
+function setNotice(next: SyncNotice | null): void {
+  if (JSON.stringify(next) === JSON.stringify(notice)) return;
+  notice = next;
+  noticeListeners.forEach((listener) => listener());
+}
 
 // ---------- account ----------
 
@@ -82,7 +101,29 @@ const hashOf = (v: unknown) => {
 };
 
 
-async function pushChanges(): Promise<number> {
+/**
+ * Tells the server which children the parent removed on this device. Goes before pushChanges, so the
+ * freed places can be used by children still waiting. Whatever does not get through is sent next time.
+ */
+async function pushRemovals(onServer: ServerChildren): Promise<void> {
+  const ids = getRemovedChildren();
+  if (!ids.length) return;
+  const mutations = ids.map((id): Mutation => {
+    // another device's clock may run ahead: the removal still has to count as the newest change
+    const last = Date.parse(onServer.get(id) ?? "") || 0;
+    return { table: "children", id, action: "DELETE", clientUpdatedAt: new Date(Math.max(Date.now(), last + 1)).toISOString(), data: {} };
+  });
+  const res = await authFetch("/api/v1/sync/push", { method: "POST", body: JSON.stringify({ mutations }) });
+  if (!res.ok) return;
+  const results: { id: string; status: string; reason?: string }[] = (await res.json()).data?.results ?? [];
+  // "Unauthorized access": already removed from another device
+  const done = results.filter((r) => r.status === "applied" || (r.status === "rejected" && r.reason?.startsWith("Unauthorized access")));
+  forgetRemovedChildren(done.map((r) => r.id));
+}
+
+/** @param onServer this account's children on the server */
+async function pushChanges(onServer: ServerChildren): Promise<number> {
+  const account = getActiveAccount();
   const sent = await readJson<Record<string, string>>(SENT_KEY, {});
   const records = buildProfileRecords(loadChildren());
   const now = new Date().toISOString();
@@ -92,15 +133,20 @@ async function pushChanges(): Promise<number> {
   for (const r of records) {
     present.add(r.key);
     const hash = hashOf(r.data);
-    if (sent[r.key] !== hash) mutations.push({ key: r.key, hash, table: r.table, id: r.id, action: "UPSERT", clientUpdatedAt: now, data: r.data });
+    // "sent" may date from another account on this device: a child the server does not list is sent again
+    if (sent[r.key] !== hash || !onServer.has(r.id)) mutations.push({ key: r.key, hash, table: r.table, id: r.id, action: "UPSERT", clientUpdatedAt: now, data: r.data });
   }
   // Forget obsolete local bookkeeping without ever uploading old board tombstones.
   for (const key of Object.keys(sent)) if (!present.has(key)) delete sent[key];
-  if (mutations.length === 0) return 0;
+  if (mutations.length === 0) {
+    setNotice(null);
+    return 0;
+  }
 
   // children first: everything else belongs to a child
   mutations.sort((a, b) => Number(b.table === "children") - Number(a.table === "children"));
   let applied = 0;
+  let overLimit = 0;
   for (let i = 0; i < mutations.length; i += BATCH) {
     const part = mutations.slice(i, i + BATCH);
     const res = await authFetch("/api/v1/sync/push", {
@@ -109,8 +155,11 @@ async function pushChanges(): Promise<number> {
     });
     if (!res.ok) break;
     const json = await res.json();
-    const results: { id: string; status: string }[] = json.data?.results ?? [];
+    const results: { id: string; status: string; reason?: string }[] = json.data?.results ?? [];
     const okIds = new Set(results.filter((r) => r.status === "applied" || r.status === "skipped_stale").map((r) => r.id));
+    overLimit += results.filter((r) => r.status === "rejected" && r.reason?.startsWith("Child limit")).length;
+    const notOurs = results.filter((r) => r.status === "rejected" && r.reason?.startsWith("Unauthorized access")).map((r) => r.id);
+    if (notOurs.length && getActiveAccount() === account) setAsideChildren(notOurs);
     for (const m of part) {
       if (!okIds.has(m.id)) continue;
       applied++;
@@ -119,52 +168,51 @@ async function pushChanges(): Promise<number> {
     }
     await AsyncStorage.setItem(SENT_KEY, JSON.stringify(sent));
   }
+  setNotice(overLimit ? { kind: "limit", count: overLimit } : null);
   return applied;
 }
 
-// ---------- children of this account (server -> a new phone) ----------
+// ---------- children of this account (server -> this device) ----------
 
-const RESTORE_KEY = "angeltalk_restore_children_pending";
+/** This account's children on the server: id -> when a device last changed it. */
+type ServerChildren = Map<string, string | undefined>;
 
 /**
- * After sign-in: adds the account's children that are not on this phone yet.
- * Only the basic profile (name, age, needs) is on the server; boards and face data stay on the old phone.
- * When the server cannot be reached it stays pending and the next sync tries again.
+ * Adds the account's children that are not on this device yet: after sign-in, and on every sync,
+ * so a child added on the laptop also shows up on the phone, and one removed there also goes here.
+ * Returns the children the server has for this account (null when it could not be asked). Only the basic profile (name, age) is
+ * on the server; boards stay on the device they were made on.
  */
-export async function restoreChildrenAfterSignIn(): Promise<void> {
-  await AsyncStorage.setItem(RESTORE_KEY, "1");
-  await restorePendingChildren();
-}
-
-async function restorePendingChildren(): Promise<void> {
-  if (!(await AsyncStorage.getItem(RESTORE_KEY))) return;
+export async function restoreAccountChildren(): Promise<ServerChildren | null> {
   const account = getActiveAccount();
   const meRes = await authFetch("/api/v1/auth/me");
-  if (!meRes.ok) return;
+  if (!meRes.ok) return null;
   const myId = (await meRes.json())?.data?.user?.id as string | undefined;
   const res = await authFetch("/api/v1/sync/pull");
-  if (!myId || !res.ok) return;
-  type ServerChild = { _id: string; ownerId: string; name: string; age: number; diagnoses?: ChildProfile["diagnoses"]; photoUrl?: string; deletedAt?: string | null };
+  if (!myId || !res.ok) return null;
+  type ServerChild = { _id: string; ownerId: string; name: string; age: number; diagnoses?: ChildProfile["diagnoses"]; photoUrl?: string; clientUpdatedAt?: string; deletedAt?: string | null };
   const rows = ((await res.json())?.data?.tables?.children ?? []) as ServerChild[];
-  if (getActiveAccount() !== account) return; // another parent signed in while waiting
-  adoptChildren(rows.filter((r) => r.ownerId === myId && !r.deletedAt).map((r) => r._id));
+  if (getActiveAccount() !== account) return null; // another parent signed in while waiting
+  const mine = rows.filter((r) => r.ownerId === myId);
+  const removedHere = new Set(getRemovedChildren());
+  dropChildren(mine.filter((r) => r.deletedAt).map((r) => r._id)); // removed on another device
+  adoptChildren(mine.filter((r) => !r.deletedAt && !removedHere.has(r._id)).map((r) => r._id));
   const here = new Set(loadChildren().map((c) => c.id));
-  const missing = rows
-    .filter((r) => r.ownerId === myId && !r.deletedAt && !here.has(r._id))
+  const missing = mine
+    .filter((r) => !r.deletedAt && !here.has(r._id) && !removedHere.has(r._id))
     .map((r): ChildProfile => ({
       id: r._id,
       name: r.name,
       age: r.age,
       diagnoses: r.diagnoses ?? [],
       allowedTags: defaultTags,
-      embedding: [],
       enrolledAt: Date.now(),
       stars: 0,
       badges: [],
       photoUrl: r.photoUrl,
     }));
   if (missing.length) saveChildren([...loadChildren(), ...missing]);
-  await AsyncStorage.removeItem(RESTORE_KEY);
+  return new Map(mine.filter((r) => !r.deletedAt).map((r) => [r._id, r.clientUpdatedAt]));
 }
 
 // ---------- receiving (admin panel -> app) ----------
@@ -291,9 +339,15 @@ async function pullContent(): Promise<void> {
 
 async function syncOnce(): Promise<void> {
   if (!(await checkServerHealth())) return;
-  if (!(await ensureSignedIn())) return;
-  await restorePendingChildren();
-  await pushChanges();
+  const ready = await ensureSignedIn();
+  // the app is open but the session is gone (renewal was refused): only the parent can fix that
+  if (!(await isSignedIn())) setNotice({ kind: "signin" });
+  if (!ready) return;
+  const onServer = await restoreAccountChildren();
+  if (onServer) {
+    await pushRemovals(onServer);
+    await pushChanges(onServer);
+  }
   await pullContent();
 }
 
